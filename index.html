@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>La Torre: Roguelike por turnos en pixel art</title>
+  <title>La Torre: aventuras y combates por turnos</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="style.css?v=20261227a" />
+  <link rel="stylesheet" href="style.css?v=20261227b" />
 </head>
 <body>
   <div id="game-root" class="flex flex-col">
@@ -61,11 +61,60 @@
         </div>
         <div id="class-list" class="grid grid-cols-2 gap-2"></div>
         <button id="start-btn" class="start-btn">¡Subir la torre!</button>
-        <p class="text-[11px] text-center text-[#8c80b8]">Toca una casilla para moverte o atacar. En PC: WASD o flechas, F/espacio para atacar, E para poción y Q para poder.</p>
+        <p class="text-[11px] text-center text-[#8c80b8]">Explora con WASD/flechas. Al encontrarte con un enemigo, elige tu acción de combate.</p>
       </div>
     </section>
 
     <section id="dialog-screen" class="overlay hidden"><div class="dialog-card"><div class="dialog-person">EL INYECTOR</div><h2 id="dialog-title">Una sustancia extraña</h2><p id="dialog-text"></p><button id="dialog-close" class="start-btn">Continuar</button></div></section>
+
+    <!-- Turn-based encounter -->
+    <section id="battle-screen" class="battle-screen hidden" role="dialog" aria-modal="true" aria-label="Batalla por turnos">
+      <div class="battle-panel">
+        <header class="battle-top">
+          <div>
+            <span class="battle-kicker">ENCUENTRO</span>
+            <h2>Batalla</h2>
+          </div>
+          <div id="battle-turn-label" class="battle-turn-label">Tu turno</div>
+        </header>
+        <div class="battle-stage">
+          <canvas id="battle-scene" aria-label="Tu personaje se enfrenta al enemigo"></canvas>
+          <span class="battle-vs-mark">VS</span>
+        </div>
+        <div class="battle-units">
+          <section class="battle-unit hero-unit">
+            <div class="battle-unit-heading"><strong id="battle-hero-name">Caballero</strong><span>HÉROE</span></div>
+            <div class="battle-hp"><div id="battle-hero-hp-fill" class="battle-hp-fill hero-hp-fill"></div></div>
+            <small id="battle-hero-hp">30/30 HP</small>
+          </section>
+          <div class="battle-versus">×</div>
+          <section class="battle-unit enemy-unit">
+            <div class="battle-unit-heading"><strong id="battle-enemy-name">Enemigo</strong><span>RIVAL</span></div>
+            <div class="battle-hp"><div id="battle-enemy-hp-fill" class="battle-hp-fill enemy-hp-fill"></div></div>
+            <small id="battle-enemy-hp">10/10 HP</small>
+          </section>
+        </div>
+        <p id="battle-message" class="battle-message" aria-live="polite">Elige tu acción.</p>
+        <div class="battle-actions" aria-label="Acciones de combate">
+          <button id="battle-attack-btn" class="battle-choice" type="button">
+            <span class="battle-choice-icon">⚔</span><span><strong>Ataque básico</strong><small>Daño normal</small></span><kbd>1 / F</kbd>
+          </button>
+          <button id="battle-skill-btn" class="battle-choice" type="button">
+            <span class="battle-choice-icon">✦</span><span><strong>Técnica de clase</strong><small>Usa maná</small></span><kbd>2 / Q</kbd>
+          </button>
+          <button id="battle-potion-btn" class="battle-choice" type="button">
+            <span class="battle-choice-icon">✚</span><span><strong>Poción</strong><small>Recupera vida</small></span><kbd>3 / E</kbd>
+          </button>
+          <button id="battle-guard-btn" class="battle-choice" type="button">
+            <span class="battle-choice-icon">◈</span><span><strong>Defender</strong><small>Reduce el siguiente golpe</small></span><kbd>4 / G</kbd>
+          </button>
+          <button id="battle-mutation-btn" class="battle-choice hidden" type="button">
+            <span class="battle-choice-icon">✧</span><span><strong>Poder especial</strong><small>3 MP</small></span><kbd>5 / R</kbd>
+          </button>
+        </div>
+        <p class="battle-footnote">Cada acción consume un turno. Tras tu acción, el enemigo contraataca.</p>
+      </div>
+    </section>
 
     <!-- End of run -->
     <section id="end-screen" class="overlay hidden">
@@ -79,6 +128,6 @@
       </div>
     </section>
   </div>
-  <script type="module" src="main.js?v=20261227a"></script>
+  <script type="module" src="main.js?v=20261227b"></script>
 </body>
 </html>

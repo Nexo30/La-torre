@@ -1,11 +1,13 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroAttack, heroMutationSkill, usePotion, waitTurn, canHit } from './game.js?v=20261227a';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS } from './data.js?v=20261227a';
-import { heroCanvas, enemyCanvas, tileCanvas } from './sprites.js?v=20261227a';
+import { createRun, tapTile, heroAttack, heroMutationSkill, battleAction, usePotion, waitTurn, canHit } from './game.js?v=20261227b';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS } from './data.js?v=20261227b';
+import { heroCanvas, drawHeroArt, heroArtReady, enemyCanvas, tileCanvas } from './sprites.js?v=20261227b';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
 const ctx = canvas.getContext('2d');
+const battleCanvas = $('battle-scene');
+const battleCtx = battleCanvas.getContext('2d');
 const view = { W: 0, H: 0, T: 32, ox: 0, oy: 0 };
 const sel = { classId: 'guerrero', gender: 'hombre' };
 let run = null;
@@ -69,37 +71,127 @@ function drawBoard(t) {
     ctx.fillRect(cx - T * 0.04, cy - T * 0.12, T * 0.08, T * 0.12);
   }
 
-  // hero
-  const hx = ox + hero.x * T, hy = oy + hero.y * T + Math.sin(t / 260) * T * 0.04;
-  ctx.drawImage(heroCanvas(run.classId, run.gender, run.mutation), hx, hy, T, T);
+  // Hero artwork is larger than its movement tile so the full-body illustrations stay readable.
+  const hx = ox + hero.x * T;
+  const hy = oy + hero.y * T;
+  const spriteW = T * 1.58, spriteH = T * 2.34;
+  const heroX = hx + (T - spriteW) / 2;
+  const heroY = hy + T - spriteH + Math.sin(t / 260) * T * 0.025;
+  drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX, heroY, spriteW, spriteH, run.mutation);
   if (run.hero.stealthTurns > 0) {
     const pulse = 0.5 + 0.5 * Math.sin(t / 115);
     ctx.save();
-    ctx.globalAlpha = 0.22 + pulse * 0.16;
-    ctx.drawImage(heroCanvas(run.classId, run.gender, run.mutation), hx - T * (0.16 + pulse * 0.08), hy, T, T);
-    ctx.drawImage(heroCanvas(run.classId, run.gender, run.mutation), hx + T * (0.16 + pulse * 0.08), hy - T * 0.05, T, T);
+    ctx.globalAlpha = 0.16 + pulse * 0.12;
+    drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX - T * 0.18, heroY, spriteW, spriteH, run.mutation);
+    drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX + T * 0.18, heroY - T * 0.05, spriteW, spriteH, run.mutation);
     ctx.globalAlpha = 0.4 + pulse * 0.35;
     ctx.strokeStyle = pulse > 0.5 ? '#8cf5d2' : '#b4a2ff';
     ctx.lineWidth = Math.max(1, T * 0.06);
     ctx.beginPath(); ctx.ellipse(hx + T / 2, hy + T * 0.72, T * (0.38 + pulse * 0.13), T * (0.18 + pulse * 0.05), 0, 0, Math.PI * 2); ctx.stroke();
-    for (let i = 0; i < 5; i++) {
-      const a = t / 240 + i * Math.PI * 2 / 5;
-      const px = hx + T / 2 + Math.cos(a) * T * (0.38 + pulse * 0.12);
-      const py = hy + T / 2 + Math.sin(a) * T * 0.38;
-      ctx.globalAlpha = 0.35 + pulse * 0.55;
-      ctx.fillStyle = i % 2 ? '#9ef5db' : '#c8baff';
-      ctx.beginPath(); ctx.arc(px, py, Math.max(1.2, T * 0.045), 0, Math.PI * 2); ctx.fill();
-    }
     ctx.restore();
   }
-  if (hero.flash > 0) { ctx.fillStyle = 'rgba(255, 60, 60, 0.35)'; ctx.fillRect(hx, hy, T, T); }
-  ctx.strokeStyle = `rgba(127, 224, 255, ${0.5 + 0.4 * Math.sin(t / 200)})`;
+  if (hero.flash > 0) { ctx.fillStyle = 'rgba(255, 60, 60, 0.24)'; ctx.fillRect(heroX, heroY, spriteW, spriteH); }
+  ctx.strokeStyle = `rgba(127, 224, 255, ${0.35 + 0.35 * Math.sin(t / 200)})`;
   ctx.lineWidth = 2;
   ctx.strokeRect(hx + 1, hy + 1, T - 2, T - 2);
 
   drawFloats(t);
 }
 
+
+function drawBattleScene(now) {
+  if (!run?.battle) return;
+  const rect = battleCanvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+  if (battleCanvas.width !== width || battleCanvas.height !== height) {
+    battleCanvas.width = width;
+    battleCanvas.height = height;
+  }
+  battleCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  battleCtx.imageSmoothingEnabled = true;
+  const w = rect.width, h = rect.height, battle = run.battle;
+  const bg = battleCtx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#34224f'); bg.addColorStop(.58, '#171126'); bg.addColorStop(1, '#090711');
+  battleCtx.fillStyle = bg; battleCtx.fillRect(0, 0, w, h);
+  const glow = battleCtx.createRadialGradient(w * .5, h * .58, 8, w * .5, h * .58, w * .55);
+  glow.addColorStop(0, 'rgba(171, 112, 235, .24)'); glow.addColorStop(1, 'rgba(20, 13, 31, 0)');
+  battleCtx.fillStyle = glow; battleCtx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 18; i++) {
+    const sx = (i * 97 + 23) % Math.max(1, Math.floor(w));
+    const sy = (i * 53 + 19) % Math.max(1, Math.floor(h * .65));
+    battleCtx.fillStyle = i % 3 ? 'rgba(221,190,255,.38)' : 'rgba(255,218,133,.48)';
+    battleCtx.fillRect(sx, sy, 2, 2);
+  }
+  const floorY = h * .83;
+  const floorGlow = battleCtx.createRadialGradient(w * .5, floorY, 5, w * .5, floorY, w * .47);
+  floorGlow.addColorStop(0, 'rgba(174,126,221,.24)'); floorGlow.addColorStop(1, 'rgba(28,18,42,0)');
+  battleCtx.fillStyle = floorGlow; battleCtx.fillRect(0, floorY - 34, w, h - floorY + 34);
+  battleCtx.strokeStyle = 'rgba(195,151,242,.34)';
+  battleCtx.lineWidth = 2;
+  battleCtx.beginPath(); battleCtx.ellipse(w * .5, floorY, w * .39, 19, 0, 0, Math.PI * 2); battleCtx.stroke();
+
+  const active = battle.animationUntil > Date.now() ? battle.animation : 'idle';
+  const progress = battle.animation === 'intro' && battle.animationUntil > Date.now()
+    ? 1 - (battle.animationUntil - Date.now()) / 520 : 1;
+  const attackPulse = active === 'attack' || active === 'skill'
+    ? Math.sin(Math.max(0, Math.min(1, 1 - (battle.animationUntil - Date.now()) / 620)) * Math.PI) : 0;
+  const heroH = Math.min(h * .80, 230), heroW = heroH * (2 / 3);
+  const heroX = w * .08 + (1 - progress) * w * .035 + attackPulse * w * .07;
+  const heroY = floorY - heroH + 8;
+  drawHeroArt(battleCtx, run.classId, run.gender, active, heroX, heroY, heroW, heroH, run.mutation);
+
+  const enemy = battle.enemy;
+  const enemyH = enemy.boss ? Math.min(h * .72, 225) : Math.min(h * .58, 182);
+  const enemyW = enemy.boss ? enemyH * 1.03 : enemyH;
+  const enemyX = w - enemyW - w * .08 - (1 - progress) * w * .04 - attackPulse * w * .035;
+  const enemyY = floorY - enemyH + 6;
+  battleCtx.save();
+  battleCtx.imageSmoothingEnabled = false;
+  battleCtx.drawImage(enemyCanvas(enemy.type), enemyX, enemyY, enemyW, enemyH);
+  battleCtx.restore();
+  if (enemy.flash > 0) {
+    battleCtx.fillStyle = 'rgba(255,255,255,.22)';
+    battleCtx.fillRect(enemyX, enemyY, enemyW, enemyH);
+  }
+  if (active === 'skill') {
+    battleCtx.globalAlpha = .6;
+    battleCtx.strokeStyle = '#e9c9ff';
+    battleCtx.lineWidth = 4;
+    battleCtx.beginPath(); battleCtx.arc(w * .51, floorY - enemyH * .5, 32 + attackPulse * 26, 0, Math.PI * 2); battleCtx.stroke();
+    battleCtx.globalAlpha = 1;
+  }
+}
+
+function refreshBattle() {
+  const battle = run?.battle;
+  $('battle-screen').classList.toggle('hidden', !battle);
+  if (!battle) return;
+  const h = run.hero, enemy = battle.enemy, c = CLASSES[run.classId];
+  $('battle-turn-label').textContent = `Turno ${run.turn + 1} · Tu turno`;
+  $('battle-hero-name').textContent = c.name + ' · ' + GENDERS[run.gender].label;
+  $('battle-enemy-name').textContent = enemy.name + (enemy.boss ? ' · JEFE' : '');
+  $('battle-hero-hp-fill').style.width = `${Math.max(0, h.hp / h.maxHp) * 100}%`;
+  $('battle-hero-hp').textContent = `${Math.max(0, h.hp)}/${h.maxHp} HP`;
+  $('battle-enemy-hp-fill').style.width = `${Math.max(0, enemy.hp / enemy.maxHp) * 100}%`;
+  $('battle-enemy-hp').textContent = `${Math.max(0, enemy.hp)}/${enemy.maxHp} HP`;
+  $('battle-skill-btn').innerHTML = `<span class="battle-choice-icon">✦</span><span><strong>${c.skill.name}</strong><small>${c.skill.desc} · ${c.skill.cost} MP</small></span><kbd>2 / Q</kbd>`;
+  $('battle-skill-btn').disabled = h.mp < c.skill.cost;
+  $('battle-potion-btn').innerHTML = `<span class="battle-choice-icon">✚</span><span><strong>Poción</strong><small>Recupera vida · quedan ${h.potions}</small></span><kbd>3 / E</kbd>`;
+  $('battle-potion-btn').disabled = h.potions <= 0 || h.hp >= h.maxHp;
+  const mutation = run.mutation;
+  $('battle-mutation-btn').classList.toggle('hidden', !mutation);
+  if (mutation === 'goblin') {
+    $('battle-mutation-btn').innerHTML = '<span class="battle-choice-icon">◈</span><span><strong>Sigilo</strong><small>Esquiva parte del próximo golpe</small></span><kbd>5 / R</kbd>';
+    $('battle-mutation-btn').disabled = h.stealthCooldown > 0;
+  } else if (mutation) {
+    const mutationName = mutation === 'dragon' ? 'Aliento de fuego' : 'Aullido bestial';
+    $('battle-mutation-btn').innerHTML = `<span class="battle-choice-icon">✧</span><span><strong>${mutationName}</strong><small>3 MP · ataque especial</small></span><kbd>5 / R</kbd>`;
+    $('battle-mutation-btn').disabled = h.mp < 3;
+  }
+  $('battle-message').textContent = run.log.at(-1) || 'Elige una acción.';
+}
 
 function drawMutationEffects(now) {
   if (!run || !run.visualEffects || !run.visualEffects.length) return;
@@ -195,6 +287,7 @@ function frame(t) {
     if (run.hero.flash > 0) run.hero.flash--;
     drawBoard(t);
     drawMutationEffects(Date.now());
+    if (run.battle) drawBattleScene(Date.now());
   }
   requestAnimationFrame(frame);
 }
@@ -230,6 +323,7 @@ function refresh() {
     p.textContent = line;
     log.appendChild(p);
   }
+  refreshBattle();
 }
 
 function act(fn) {
@@ -269,8 +363,8 @@ function renderClassList() {
     const wrap = card.querySelector('.portraits');
     for (const g of Object.keys(GENDERS)) {
       const cv = document.createElement('canvas');
-      cv.width = 32; cv.height = 32;
-      cv.getContext('2d').drawImage(heroCanvas(id, g), 0, 0);
+      cv.width = 64; cv.height = 96;
+      cv.getContext('2d').drawImage(heroCanvas(id, g), 0, 0, 64, 96);
       if (sel.gender !== g) cv.className = 'dim';
       wrap.appendChild(cv);
     }
@@ -307,6 +401,11 @@ canvas.addEventListener('pointerdown', e => {
 });
 
 $('btn-attack').addEventListener('click', () => act(() => heroAttack(run)));
+$('battle-attack-btn').addEventListener('click', () => act(() => battleAction(run, 'attack')));
+$('battle-skill-btn').addEventListener('click', () => act(() => battleAction(run, 'skill')));
+$('battle-potion-btn').addEventListener('click', () => act(() => battleAction(run, 'potion')));
+$('battle-guard-btn').addEventListener('click', () => act(() => battleAction(run, 'guard')));
+$('battle-mutation-btn').addEventListener('click', () => act(() => battleAction(run, 'mutation')));
 $('btn-mutation').addEventListener('click', () => act(() => heroMutationSkill(run)));
 $('dialog-close').addEventListener('click', closeDialog);
 $('btn-potion').addEventListener('click', () => act(() => usePotion(run)));
@@ -318,6 +417,9 @@ $('g-hombre').addEventListener('click', () => { sel.gender = 'hombre'; renderCla
 $('g-mujer').addEventListener('click', () => { sel.gender = 'mujer'; renderClassList(); });
 // The board shrinks/grows when the log text wraps, so recompute the grid layout on every size change.
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(canvas.parentElement);
+window.addEventListener('tower-hero-art-ready', () => {
+  if (heroArtReady() && !$('start-screen').classList.contains('hidden')) renderClassList();
+});
 window.addEventListener('resize', resize);
 
 // Keyboard support mirrors the touch actions for desktop play.
@@ -338,6 +440,12 @@ window.addEventListener('keydown', e => {
   }
   if (!run || run.over || run.won || (run.dialog && !$('dialog-screen').classList.contains('hidden'))) return;
 
+  if (run.battle) {
+    const battleKeys = { ' ': 'attack', f: 'attack', '1': 'attack', q: 'skill', '2': 'skill', e: 'potion', '3': 'potion', g: 'guard', '4': 'guard', r: 'mutation', '5': 'mutation' };
+    const action = battleKeys[key];
+    if (action) { e.preventDefault(); act(() => battleAction(run, action)); }
+    return;
+  }
   const moves = {
     arrowup: [0, -1], w: [0, -1],
     arrowdown: [0, 1], s: [0, 1],
