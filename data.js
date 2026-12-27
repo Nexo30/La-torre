@@ -10,6 +10,16 @@ export const MAX_POTIONS = 5;
 export const FLOOR = 0;
 export const WALL = 1;
 export const STAIRS = 2;
+export const FRAGILE = 3;
+export const PIT = 4;
+export const SPIKES = 5;
+export const TELEPORT = 6;
+export const CARPET = 7;
+export const DOOR = 8;
+export const WATER = 9;
+export const GRATE = 10;
+export const SHRINE = 11;
+export const BARREL = 12;
 
 // Each class has a look (palette used by sprites.js), a basic attack range,
 // a crit chance and one active skill that costs MP and one turn.

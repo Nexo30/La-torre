@@ -16,14 +16,14 @@ HERO_ATLAS.addEventListener('load', () => {
   for (const key of Object.keys(heroDisplayCache)) delete heroDisplayCache[key];
   window.dispatchEvent(new Event('tower-hero-art-ready'));
 });
-HERO_ATLAS.src = new URL('./assets/hero-sprites.png?v=20261227c', import.meta.url).href;
+HERO_ATLAS.src = new URL('./assets/hero-sprites.png?v=20261227d', import.meta.url).href;
 
 const ENEMY_FRAME_W = 320;
 const ENEMY_FRAME_H = 360;
 const ENEMY_VARIANTS = { goblin: 0, lobo: 1, esqueleto: 2, mago: 3, caballero: 4, guardian: 5 };
 const ENEMY_ATLAS = new Image();
 ENEMY_ATLAS.decoding = 'async';
-ENEMY_ATLAS.src = new URL('./assets/enemy-sprites.png?v=20261227c', import.meta.url).href;
+ENEMY_ATLAS.src = new URL('./assets/enemy-sprites.png?v=20261227d', import.meta.url).href;
 
 function make(key, draw) {
   if (cache[key]) return cache[key];
@@ -148,73 +148,66 @@ function drawInjector(R) {
   R(26, 10, 2, 13, '#5c3b2b'); R(24, 8, 6, 3, '#c2d5d0'); R(25, 9, 3, 1, '#80eac0');
 }
 
+const TILE_CELL = 128;
+const TILE_CELLS = {
+  floor: (variant) => [variant % 8, 0],
+  woodFloor: (variant) => [variant % 8, 1],
+  wallTop: (variant) => [variant % 8, 2],
+  wall: (variant) => [variant % 8, 3],
+  door: () => [0, 4],
+  stairs: () => [1, 4],
+  pit: () => [2, 4],
+  spikes: () => [3, 4],
+  carpet: () => [4, 4],
+  portal: () => [5, 4],
+  chest: () => [6, 4],
+  chestOpen: () => [6, 4],
+  barrel: () => [7, 4],
+  torch: () => [0, 5],
+  window: () => [1, 5],
+  shrine: () => [2, 5],
+  fragile: () => [3, 5],
+  water: () => [4, 5],
+  grate: () => [5, 5],
+  floorDark: () => [6, 5],
+  floorLight: () => [7, 5],
+};
+
+const TILE_ATLAS = new Image();
+TILE_ATLAS.decoding = 'async';
+TILE_ATLAS.addEventListener('load', () => {
+  for (const key of Object.keys(cache)) if (key.startsWith('tile:')) delete cache[key];
+  window.dispatchEvent(new Event('tower-tiles-ready'));
+});
+TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261227d', import.meta.url).href;
+
 export function tileCanvas(name, variant = 0) {
-  return make('tile:' + name + ':' + variant, R => {
-    if (name === 'floor') {
-      const base = variant === 1 ? '#393348' : variant === 2 ? '#352f47' : '#3b344e';
-      R(0, 0, 32, 32, base);
-      R(0, 0, 32, 1, '#514766'); R(0, 0, 1, 32, '#514766');
-      R(0, 31, 32, 1, '#241e34'); R(31, 0, 1, 32, '#241e34');
-      R(4 + variant * 5, 7, 2, 1, '#524760');
-      R(18 - variant * 3, 22, 3, 1, '#51445c');
-      if (variant === 1) {
-        R(8, 12, 1, 1, '#28243a'); R(9, 13, 3, 1, '#28243a'); R(12, 14, 1, 1, '#28243a');
-      } else if (variant === 2) {
-        R(23, 9, 3, 1, '#49604c'); R(24, 10, 1, 2, '#49604c'); R(8, 26, 2, 1, '#514760');
-      } else {
-        R(5, 20, 1, 2, '#302a41'); R(6, 21, 3, 1, '#302a41');
-      }
-      for (let i = 0; i < 7; i++) {
-        const x = (i * 11 + variant * 7 + 3) % 29 + 1;
-        const y = (i * 13 + variant * 5 + 4) % 29 + 1;
-        R(x, y, 1, 1, i % 2 ? '#5b506b' : '#29243a');
-      }
-    } else if (name === 'wall' || name === 'torch') {
-      drawBrickWall(R);
-      if (name === 'torch') {
-        R(4, 11, 5, 4, '#14101c');
-        R(5, 12, 3, 1, '#9b6337');
-        R(6, 13, 2, 7, '#765033');
-        R(5, 19, 4, 2, '#402b28');
-        R(6, 7, 2, 4, '#df722e');
-        R(5, 8, 4, 3, '#ffae45');
-        R(6, 8, 2, 2, '#fff0ab');
-      }
-    } else if (name === 'stairs') {
-      R(0, 0, 32, 32, '#393348');
-      R(2, 27, 28, 3, '#20182c');
-      R(4, 23, 24, 4, '#604532'); R(5, 23, 22, 1, '#d0a46b');
-      R(6, 19, 20, 4, '#75533c'); R(7, 19, 18, 1, '#e1bd7e');
-      R(8, 15, 16, 4, '#896947'); R(9, 15, 14, 1, '#edd599');
-      R(10, 11, 12, 4, '#a48258'); R(11, 11, 10, 1, '#f5dfaa');
-      R(12, 7, 8, 4, '#b89b70'); R(13, 7, 6, 1, '#fff0c0');
-      R(15, 3, 2, 4, '#e6d8ae');
-      R(3, 28, 26, 1, '#100d1b');
-      R(25, 18, 2, 1, '#f5dfaa'); R(21, 22, 2, 1, '#f5dfaa');
-      R(14, 5, 4, 1, '#f1d88a');
-    } else if (name === 'injector') {
-      R(0, 0, 32, 32, '#3b344e');
-      drawInjector(R);
-    } else if (name === 'chest' || name === 'chestOpen') {
-      R(0, 0, 32, 32, '#3b344e');
-      if (name === 'chest') {
-        R(5, 17, 22, 10, '#6b3f28');
-        R(5, 15, 22, 4, '#a46a3b');
-        R(6, 16, 20, 2, '#c38a4b');
-        R(6, 20, 20, 1, '#2d1c1a');
-        R(14, 18, 5, 5, '#ebca69');
-        R(15, 19, 3, 3, '#6d4a2e');
-        R(7, 26, 2, 2, '#37221b'); R(23, 26, 2, 2, '#37221b');
-        R(8, 21, 1, 2, '#d49955'); R(24, 21, 1, 2, '#d49955');
-      } else {
-        R(5, 19, 22, 9, '#6b3f28');
-        R(6, 18, 20, 2, '#a46a3b');
-        R(6, 13, 20, 5, '#291b22');
-        R(6, 11, 20, 3, '#c38a4b');
-        R(7, 12, 18, 1, '#e0ad61');
-        R(10, 15, 4, 2, '#ffdc79'); R(18, 15, 3, 2, '#ffdc79');
-        R(15, 21, 3, 4, '#ebca69');
-      }
+  const key = 'tile:' + name + ':' + variant;
+  if (cache[key]) return cache[key];
+  const canvas = document.createElement('canvas');
+  canvas.width = TILE_CELL;
+  canvas.height = TILE_CELL;
+  const ctx = canvas.getContext('2d');
+  if (name === 'injector') {
+    ctx.fillStyle = '#3b344e';
+    ctx.fillRect(0, 0, TILE_CELL, TILE_CELL);
+    const R = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x * 4, y * 4, w * 4, h * 4); };
+    drawInjector(R);
+    cache[key] = canvas;
+    return canvas;
+  }
+  const cell = TILE_CELLS[name] ? TILE_CELLS[name](variant) : TILE_CELLS.floor(variant);
+  if (TILE_ATLAS.complete && TILE_ATLAS.naturalWidth >= TILE_CELL * 8 && TILE_ATLAS.naturalHeight >= TILE_CELL * 6) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(TILE_ATLAS, cell[0] * TILE_CELL, cell[1] * TILE_CELL, TILE_CELL, TILE_CELL, 0, 0, TILE_CELL, TILE_CELL);
+    if (name === 'chestOpen') {
+      ctx.fillStyle = 'rgba(255, 211, 96, .34)';
+      ctx.fillRect(44, 32, 40, 18);
     }
-  });
+  } else {
+    ctx.fillStyle = '#151a24';
+    ctx.fillRect(0, 0, TILE_CELL, TILE_CELL);
+  }
+  cache[key] = canvas;
+  return canvas;
 }
