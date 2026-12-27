@@ -1,7 +1,7 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261227c';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS } from './data.js?v=20261227c';
-import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas } from './sprites.js?v=20261227c';
+import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261227d';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261227d';
+import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas } from './sprites.js?v=20261227d';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
@@ -35,23 +35,39 @@ function drawBoard(t) {
   const { T, ox, oy } = view;
   ctx.fillStyle = '#0d0a18';
   ctx.fillRect(0, 0, view.W, view.H);
+  ctx.imageSmoothingEnabled = true;
   const hero = run.hero;
 
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const px = ox + x * T, py = oy + y * T;
     if (!run.explored[y][x]) { ctx.fillStyle = '#07050e'; ctx.fillRect(px, py, T, T); continue; }
     const tile = run.grid[y][x];
+    const key = x + ',' + y;
+    const variant = (x * 7 + y * 13) % 8;
     let img;
-    if (tile === WALL) img = tileCanvas(run.torches.has(`${x},${y}`) ? 'torch' : 'wall');
-    else if (tile === STAIRS) img = tileCanvas('stairs');
-    else img = tileCanvas('floor', (x * 7 + y * 13) % 3);
+    if (tile === WALL) {
+      const mounted = run.torches.has(key) ? 'torch' : run.windows.has(key) ? 'window' : run.doors.has(key) ? 'door' : null;
+      const exposedTop = y > 0 && run.grid[y - 1][x] !== WALL;
+      img = tileCanvas(mounted || (exposedTop ? 'wallTop' : 'wall'), variant);
+    } else if (tile === STAIRS) img = tileCanvas('stairs');
+    else if (tile === FRAGILE) img = tileCanvas('fragile');
+    else if (tile === PIT) img = tileCanvas('pit');
+    else if (tile === SPIKES) img = tileCanvas('spikes');
+    else if (tile === TELEPORT) img = tileCanvas('portal');
+    else if (tile === CARPET) img = tileCanvas('carpet');
+    else if (tile === WATER) img = tileCanvas('water');
+    else if (tile === GRATE) img = tileCanvas('grate');
+    else if (tile === SHRINE) img = tileCanvas('shrine');
+    else if (tile === BARREL) img = tileCanvas('barrel');
+    else if (tile === DOOR) img = tileCanvas('door');
+    else img = tileCanvas(run.woodFloors.has(key) ? 'woodFloor' : 'floor', variant);
     ctx.drawImage(img, px, py, T, T);
     const chest = run.chests.find(c => c.x === x && c.y === y);
     if (chest) ctx.drawImage(tileCanvas(chest.open ? 'chestOpen' : 'chest'), px, py, T, T);
     const vis = run.visible[y][x];
     if (!vis) { ctx.fillStyle = 'rgba(8, 6, 16, 0.55)'; ctx.fillRect(px, py, T, T); continue; }
 
-    const npc = run.npcs.find(n => n.x === x && n.y === y);
+    const npc = run.npcs.find(n => n.x === x && n.y === y && !n.used);
     if (npc) ctx.drawImage(tileCanvas('injector'), px, py, T, T);
   }
 
@@ -61,12 +77,8 @@ function drawBoard(t) {
     if (!run.explored[y][x]) continue;
     const cx = ox + x * T + T / 2, cy = oy + y * T + T * 0.45;
     const f = Math.sin(t / 120 + x * 1.3 + y * 0.7);
-    ctx.fillStyle = 'rgba(255, 170, 60, 0.18)';
-    ctx.beginPath(); ctx.arc(cx, cy, T * (0.7 + 0.08 * f), 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffb347';
-    ctx.fillRect(cx - T * 0.08, cy - T * 0.22 - f * T * 0.04, T * 0.16, T * 0.22);
-    ctx.fillStyle = '#fff2b0';
-    ctx.fillRect(cx - T * 0.04, cy - T * 0.12, T * 0.08, T * 0.12);
+    ctx.fillStyle = 'rgba(255, 170, 60, ' + (0.09 + 0.04 * f) + ')';
+    ctx.beginPath(); ctx.arc(cx, cy, T * (0.48 + 0.05 * f), 0, Math.PI * 2); ctx.fill();
   }
 
   // HD enemies render over the tiles and turn toward the hero.

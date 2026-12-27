@@ -1,7 +1,7 @@
 // Turn-based rules. Every player action that succeeds costs one turn, then enemies act.
 import {
   COLS, ROWS, MAX_FLOOR, VISION, POTION_HEAL, MAX_POTIONS,
-  FLOOR, WALL, STAIRS, CLASSES, GENDERS, ENEMY_TYPES,
+  FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL, CLASSES, GENDERS, ENEMY_TYPES,
 } from './data.js';
 
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -19,8 +19,8 @@ export function createRun(classId, gender) {
   const run = {
     classId, gender, floor: 0, turn: 0, over: false, won: false, boss: false,
     hero: { x: 0, y: 0, facing: 'right', hp: maxHp, maxHp, mp: maxMp, maxMp, atk: c.atk, def: c.def, potions: 2, flash: 0, stealthTurns: 0, stealthCooldown: 0 },
-    grid: [], explored: [], visible: [], torches: new Set(), rooms: [],
-    enemies: [], chests: [], npcs: [], mutation: null, dialog: null, battle: null, visualEffects: [], log: [], fx: [],
+    grid: [], explored: [], visible: [], torches: new Set(), windows: new Set(), doors: new Set(), woodFloors: new Set(), rooms: [],
+    floorCache: [], floorStart: null, enemies: [], chests: [], npcs: [], portals: [], mutation: null, dialog: null, battle: null, visualEffects: [], log: [], fx: [],
   };
   addLog(run, 'Subes a la torre. Cada acción cuesta un turno.');
   nextFloor(run);
@@ -99,38 +99,129 @@ function pickEnemyType(floor) {
   return pool[0];
 }
 
-export function nextFloor(run) {
-  run.floor++;
-  run.boss = run.floor === MAX_FLOOR;
+function cacheCurrentFloor(run) {
+  if (!run.floor) return;
+  run.floorCache[run.floor] = {
+    grid: run.grid.map(row => [...row]),
+    rooms: run.rooms.map(room => ({ ...room })),
+    torches: [...run.torches], windows: [...run.windows], doors: [...run.doors], woodFloors: [...run.woodFloors],
+    explored: run.explored.map(row => [...row]), chests: run.chests.map(item => ({ ...item })),
+    npcs: run.npcs.map(item => ({ ...item })), enemies: run.enemies.map(item => ({ ...item })),
+    portals: run.portals.map(item => ({ ...item })),
+    start: run.floorStart ? { ...run.floorStart } : null,
+    hero: { x: run.hero.x, y: run.hero.y },
+  };
+}
+
+function restoreFloor(run, floor) {
+  const saved = run.floorCache[floor];
+  if (!saved) return false;
+  run.floor = floor;
+  run.boss = floor === MAX_FLOOR;
+  run.grid = saved.grid.map(row => [...row]);
+  run.rooms = saved.rooms.map(room => ({ ...room }));
+  run.torches = new Set(saved.torches);
+  run.windows = new Set(saved.windows);
+  run.doors = new Set(saved.doors);
+  run.woodFloors = new Set(saved.woodFloors);
+  run.explored = saved.explored.map(row => [...row]);
+  run.visible = grid2d(false);
+  run.chests = saved.chests.map(item => ({ ...item }));
+  run.npcs = saved.npcs.map(item => ({ ...item }));
+  run.enemies = saved.enemies.map(item => ({ ...item }));
+  run.portals = saved.portals.map(item => ({ ...item }));
+  run.floorStart = saved.start ? { ...saved.start } : null;
+  run.hero.x = saved.hero.x;
+  run.hero.y = saved.hero.y;
+  run.battle = null;
+  updateVision(run);
+  return true;
+}
+
+function generateFloor(run, floor) {
+  run.floor = floor;
+  run.boss = floor === MAX_FLOOR;
   const built = buildFloor();
   run.grid = built.grid;
   run.rooms = built.rooms;
   run.torches = built.torches;
+  run.windows = new Set();
+  run.doors = new Set();
+  run.woodFloors = new Set();
   run.explored = grid2d(false);
   run.visible = grid2d(false);
   const start = center(run.rooms[0]);
   const exit = center(run.rooms[run.rooms.length - 1]);
+  run.floorStart = { ...start };
   run.hero.x = start.x;
   run.hero.y = start.y;
   if (!run.boss) run.grid[exit.y][exit.x] = STAIRS;
 
+  // Wood boards mark the entrance room; the rest of the tower uses stone.
+  const entrance = run.rooms[0];
+  for (let y = entrance.y; y < entrance.y + entrance.h; y++) {
+    for (let x = entrance.x; x < entrance.x + entrance.w; x++) run.woodFloors.add(x + ',' + y);
+  }
+
+  // Windows and old doors are mounted into walkable-facing wall cells.
+  for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+    if (run.grid[y][x] !== WALL || run.torches.has(x + ',' + y)) continue;
+    const nearFloor = DIRS4.some(([dx, dy]) => run.grid[y + dy][x + dx] === FLOOR);
+    if (!nearFloor || Math.random() > 0.035) continue;
+    if (Math.random() < 0.56) run.windows.add(x + ',' + y);
+    else run.doors.add(x + ',' + y);
+  }
+
   run.chests = [];
   run.npcs = [];
+  run.portals = [];
+  run.enemies = [];
   if (!run.mutation && run.rooms.length > 2) {
     const npcRoom = run.rooms[rand(1, run.rooms.length - 2)];
     const npcPos = freeCell(run, npcRoom, (x, y) => (x === start.x && y === start.y) || (x === exit.x && y === exit.y));
     if (npcPos) run.npcs.push({ ...npcPos, used: false });
   }
+
+  const occupied = (x, y) => (x === start.x && y === start.y) || (x === exit.x && y === exit.y) ||
+    run.enemies.some(e => e.x === x && e.y === y) || run.chests.some(c => c.x === x && c.y === y) ||
+    run.npcs.some(n => n.x === x && n.y === y);
+  const placeTile = (type, rooms = run.rooms.slice(1, -1)) => {
+    if (!rooms.length) return null;
+    for (let i = 0; i < 18; i++) {
+      const room = rooms[rand(0, rooms.length - 1)];
+      const p = freeCell(run, room, occupied);
+      if (p) { run.grid[p.y][p.x] = type; return p; }
+    }
+    return null;
+  };
+
+  // Every floor has a carpet, a restorative altar, a puddle, and one trapped tile.
+  placeTile(CARPET, [run.rooms[Math.min(1, run.rooms.length - 1)]]);
+  placeTile(SHRINE);
+  placeTile(WATER);
+  placeTile(SPIKES);
+  if (floor > 1) placeTile(FRAGILE);
+  if (floor >= 3) placeTile(PIT);
+  if (floor >= 4) placeTile(GRATE);
+  if (floor >= 2 && run.rooms.length > 3) {
+    const firstPad = placeTile(TELEPORT, [run.rooms[1]]);
+    const secondPad = placeTile(TELEPORT, [run.rooms[run.rooms.length - 2]]);
+    if (firstPad && secondPad) run.portals = [firstPad, secondPad];
+    else {
+      if (firstPad) run.grid[firstPad.y][firstPad.x] = FLOOR;
+      if (secondPad) run.grid[secondPad.y][secondPad.x] = FLOOR;
+    }
+  }
+  placeTile(BARREL);
+
   for (let i = 1; i < run.rooms.length - 1; i++) {
     if (Math.random() < 0.45) {
-      const p = freeCell(run, run.rooms[i], () => false);
-      if (p && !run.npcs.some(n => n.x === p.x && n.y === p.y)) run.chests.push({ x: p.x, y: p.y, open: false });
+      const p = freeCell(run, run.rooms[i], occupied);
+      if (p) run.chests.push({ ...p, open: false });
     }
   }
 
   run.enemies = [];
-  const occupied = (x, y) => (x === start.x && y === start.y) || (x === exit.x && y === exit.y && !run.boss) ||
-    run.enemies.some(e => e.x === x && e.y === y) || run.chests.some(c => c.x === x && c.y === y) || run.npcs.some(n => n.x === x && n.y === y);
   if (run.boss) run.enemies.push(makeEnemy('guardian', exit.x, exit.y, run.floor));
   const count = run.boss ? 2 : 1 + Math.floor(run.floor * 0.35);
   for (let i = 0; i < count; i++) {
@@ -139,7 +230,13 @@ export function nextFloor(run) {
     if (p) run.enemies.push(makeEnemy(pickEnemyType(run.floor), p.x, p.y, run.floor));
   }
   updateVision(run);
-  addLog(run, run.boss ? 'Piso 10: el Guardián de la torre te espera.' : `Piso ${run.floor}. Explora con cuidado.`);
+  addLog(run, run.boss ? 'Piso 10: el Guardián de la torre te espera.' : 'Piso ' + run.floor + '. Explora con cuidado.');
+}
+
+export function nextFloor(run) {
+  cacheCurrentFloor(run);
+  const destination = run.floor + 1;
+  if (!restoreFloor(run, destination)) generateFloor(run, destination);
 }
 
 // ---------- queries ----------
@@ -199,6 +296,7 @@ function findPath(run, sx, sy, tx, ty, canEnter) {
       const nx = x + dx, ny = y + dy;
       if (!inB(nx, ny) || prev.has(key(nx, ny)) || run.grid[ny][nx] === WALL) continue;
       const isGoal = nx === tx && ny === ty;
+      if (run.grid[ny][nx] === BARREL && !isGoal) continue;
       if (!isGoal && !canEnter(nx, ny)) continue;
       prev.set(key(nx, ny), key(x, y));
       if (isGoal) { found = true; break; }
@@ -219,10 +317,31 @@ export function tapTile(run, tx, ty) {
   const h = run.hero;
   if (tx === h.x && ty === h.y) return false;
   if (run.grid[ty][tx] === WALL) { addLog(run, 'Es un muro.'); return false; }
-  const path = findPath(run, h.x, h.y, tx, ty, (x, y) => !enemyAt(run, x, y));
+  const path = findPath(run, h.x, h.y, tx, ty, (x, y) => !enemyAt(run, x, y) && run.grid[y][x] !== BARREL);
   if (!path || !path.length) { addLog(run, 'No hay camino hasta ahí.'); return false; }
   const [nx, ny] = path[0];
   return moveHero(run, nx - h.x, ny - h.y);
+}
+
+function fallThroughFloor(run, cause, damage) {
+  const h = run.hero;
+  h.hp -= damage;
+  run.turn++;
+  run.battle = null;
+  addLog(run, cause + ' te hace caer al piso inferior.');
+  if (h.hp <= 0) { run.over = true; addLog(run, 'La caída termina tu aventura.'); return true; }
+  if (run.floor > 1) {
+    const target = run.floor - 1;
+    cacheCurrentFloor(run);
+    if (!restoreFloor(run, target)) generateFloor(run, target);
+    addLog(run, 'Caes junto a la escalera del piso ' + target + '.');
+  } else {
+    h.x = run.floorStart.x;
+    h.y = run.floorStart.y;
+    updateVision(run);
+    addLog(run, 'La fosa del primer piso te devuelve a la entrada.');
+  }
+  return true;
 }
 
 function moveHero(run, dx, dy) {
@@ -231,12 +350,53 @@ function moveHero(run, dx, dy) {
   if (!inB(nx, ny) || run.grid[ny][nx] === WALL) { addLog(run, 'Hay un muro.'); return false; }
   const e = enemyAt(run, nx, ny);
   if (e) return beginBattle(run, e);
+
+  const tile = run.grid[ny][nx];
+  if (tile === BARREL) {
+    run.grid[ny][nx] = FLOOR;
+    if (Math.random() < 0.55 && h.potions < MAX_POTIONS) { h.potions++; addLog(run, 'Rompes el barril y encuentras una poción.'); }
+    else { h.mp = Math.min(h.maxMp, h.mp + 3); addLog(run, 'Rompes el barril y recuperas 3 MP.'); }
+    endTurn(run);
+    return true;
+  }
+
   h.x = nx; h.y = ny;
-  const chest = chestAt(run, nx, ny);
+  if (tile === PIT || tile === FRAGILE || tile === GRATE) {
+    if (tile === FRAGILE || tile === GRATE) run.grid[ny][nx] = FLOOR;
+    return fallThroughFloor(run, tile === FRAGILE ? 'El piso frágil' : tile === GRATE ? 'La rejilla rota' : 'La fosa', tile === FRAGILE ? 2 : 4);
+  }
+  if (tile === SPIKES) {
+    run.grid[ny][nx] = FLOOR;
+    h.hp -= 5;
+    addLog(run, 'Las púas saltan: pierdes 5 de vida.');
+    if (h.hp <= 0) { run.over = true; addLog(run, 'Tu aventura termina aquí...'); return true; }
+  }
+  if (tile === WATER) {
+    run.grid[ny][nx] = FLOOR;
+    const mana = Math.min(3, h.maxMp - h.mp);
+    h.mp += mana;
+    addLog(run, mana ? 'El agua azul te devuelve ' + mana + ' MP.' : 'Cruzas el charco mágico; tu maná ya está completo.');
+  }
+  if (tile === SHRINE) {
+    run.grid[ny][nx] = FLOOR;
+    const heal = Math.min(6, h.maxHp - h.hp);
+    const mana = Math.min(4, h.maxMp - h.mp);
+    h.hp += heal; h.mp += mana;
+    addLog(run, 'El altar restaura ' + heal + ' HP y ' + mana + ' MP.');
+  }
+  if (tile === TELEPORT && run.portals.length === 2) {
+    const target = run.portals.find(p => p.x !== nx || p.y !== ny);
+    if (target && !enemyAt(run, target.x, target.y)) {
+      h.x = target.x; h.y = target.y;
+      addLog(run, 'El círculo mágico te transporta al otro extremo del piso.');
+    }
+  }
+
+  const chest = chestAt(run, h.x, h.y);
   if (chest && !chest.open) openChest(run, chest);
-  const npc = run.npcs.find(n => n.x === nx && n.y === ny && !n.used);
+  const npc = run.npcs.find(n => n.x === h.x && n.y === h.y && !n.used);
   if (npc) { meetInjector(run, npc); return true; }
-  if (run.grid[ny][nx] === STAIRS) return descend(run);
+  if (run.grid[h.y][h.x] === STAIRS) return descend(run);
   endTurn(run);
   return true;
 }

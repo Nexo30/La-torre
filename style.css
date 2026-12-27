@@ -643,3 +643,7 @@ button:focus-visible {
   .battle-choice { min-height: 49px; padding: 6px 8px; }
   .battle-footnote { margin-top: 5px; }
 }
+
+
+/* Preserve the detail of the supplied high resolution dungeon atlas. */
+#board { image-rendering: auto; }
