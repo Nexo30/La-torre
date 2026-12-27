@@ -5,7 +5,6 @@ import { CLASSES } from './data.js';
 const SIZE = 32;
 const cache = Object.create(null);
 const outline = '#11101c';
-const px = (R, x, y, color, w = 1, h = 1) => R(x, y, w, h, color);
 
 function make(key, draw) {
   if (cache[key]) return cache[key];
@@ -40,6 +39,14 @@ function lighten(hex, amount = 30) {
   return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 }
 
+function darken(hex, amount = 36) {
+  const value = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, ((value >> 16) & 255) - amount);
+  const g = Math.max(0, ((value >> 8) & 255) - amount);
+  const b = Math.max(0, (value & 255) - amount);
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
 function drawHero(R, classId, gender, mutation = null) {
   const look = CLASSES[classId].look;
   const female = gender === 'mujer';
@@ -47,7 +54,7 @@ function drawHero(R, classId, gender, mutation = null) {
   const skinShade = mutation === 'goblin' ? '#31734c' : mutation === 'beast' ? '#6c7591' : '#b66f68';
   const skinLight = mutation === 'goblin' ? '#b3f08b' : mutation === 'beast' ? '#eef0ff' : '#ffe0be';
   const hair = female ? look.hairF : look.hairM;
-  const hairDeep = look.dark;
+  const hairDeep = darken(hair, 42);
   const hairLight = lighten(hair, 52);
   const trim = look.accent;
   const outfit = {
