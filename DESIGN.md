@@ -12,3 +12,6 @@ Arte: arte anime de ocho variantes de personaje (cuatro clases en ambos géneros
 - Renovación visual: sprites 32x32 para héroes, enemigos y escenario; controles de teclado añadidos para jugar en escritorio.
 
 - Combate: los encuentros pasan a una pantalla dedicada por turnos con ataque básico, técnica de clase, poción, defensa y poder especial.
+
+- Actores: solo se dibujan los atlas HD aportados; el jugador orienta su pose en el mapa y ambos combatientes se miran en la batalla.
+- Exploración: movimiento por casillas, espera y poderes de mutación; ataques, técnicas y pociones quedan dentro del combate.
