@@ -15,14 +15,14 @@ export const STAIRS = 2;
 // a crit chance and one active skill that costs MP and one turn.
 export const CLASSES = {
   guerrero: {
-    name: 'Guerrero',
+    name: 'Caballero',
     tag: 'Fuerza y resistencia',
     hp: 30, mp: 10, atk: 6, def: 3, range: 1, crit: 0,
     skill: { name: 'Giro de acero', cost: 3, desc: 'Golpea a todos los enemigos adyacentes.' },
     look: { armor: '#9aa6b8', dark: '#4d5566', accent: '#c0392b', hairM: '#5b3b22', hairF: '#d9dde6' },
   },
   maga: {
-    name: 'Maga',
+    name: 'Mago',
     tag: 'Poder y control',
     hp: 20, mp: 20, atk: 4, def: 1, range: 1, crit: 0,
     skill: { name: 'Bola de fuego', cost: 5, desc: 'Lanza fuego al enemigo más cercano (rango 4) con daño en área.' },

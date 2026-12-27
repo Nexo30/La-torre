@@ -20,7 +20,7 @@ export function createRun(classId, gender) {
     classId, gender, floor: 0, turn: 0, over: false, won: false, boss: false,
     hero: { x: 0, y: 0, hp: maxHp, maxHp, mp: maxMp, maxMp, atk: c.atk, def: c.def, potions: 2, flash: 0, stealthTurns: 0, stealthCooldown: 0 },
     grid: [], explored: [], visible: [], torches: new Set(), rooms: [],
-    enemies: [], chests: [], npcs: [], mutation: null, dialog: null, visualEffects: [], log: [], fx: [],
+    enemies: [], chests: [], npcs: [], mutation: null, dialog: null, battle: null, visualEffects: [], log: [], fx: [],
   };
   addLog(run, 'Subes a la torre. Cada acción cuesta un turno.');
   nextFloor(run);
@@ -33,6 +33,14 @@ function addLog(run, msg) {
 }
 
 function ready(run) { return !run.over && !run.won; }
+
+function beginBattle(run, enemy) {
+  if (run.battle || !run.enemies.includes(enemy)) return false;
+  enemy.aware = true;
+  run.battle = { enemy, defending: false, animation: 'intro', animationUntil: Date.now() + 520 };
+  addLog(run, `${enemy.name} te corta el paso. ¡Empieza el combate!`);
+  return true;
+}
 
 // ---------- floor generation ----------
 
@@ -227,7 +235,7 @@ export function tapTile(run, tx, ty) {
   const h = run.hero;
   if (tx === h.x && ty === h.y) return false;
   const e = enemyAt(run, tx, ty);
-  if (e && run.visible[ty][tx] && canHit(run, e)) return attackEnemy(run, e);
+  if (e && run.visible[ty][tx] && canHit(run, e)) return beginBattle(run, e);
   if (run.grid[ty][tx] === WALL) { addLog(run, 'Es un muro.'); return false; }
   const path = findPath(run, h.x, h.y, tx, ty, (x, y) => !enemyAt(run, x, y));
   if (!path || !path.length) { addLog(run, 'No hay camino hasta ahí.'); return false; }
@@ -239,7 +247,7 @@ function moveHero(run, dx, dy) {
   const h = run.hero, nx = h.x + dx, ny = h.y + dy;
   if (!inB(nx, ny) || run.grid[ny][nx] === WALL) { addLog(run, 'Hay un muro.'); return false; }
   const e = enemyAt(run, nx, ny);
-  if (e) return attackEnemy(run, e);
+  if (e) return beginBattle(run, e);
   h.x = nx; h.y = ny;
   const chest = chestAt(run, nx, ny);
   if (chest && !chest.open) openChest(run, chest);
@@ -275,6 +283,7 @@ function meetInjector(run, npc) {
 }
 
 export function heroMutationSkill(run) {
+  if (run && run.battle) return battleAction(run, 'mutation');
   if (!ready(run) || !run.mutation) return false;
   const h = run.hero;
   if (run.mutation === 'goblin') {
@@ -302,11 +311,77 @@ export function heroMutationSkill(run) {
   endTurn(run); return true;
 }
 
+export function battleAction(run, action) {
+  if (!ready(run) || !run.battle) return false;
+  const battle = run.battle;
+  const enemy = battle.enemy;
+  const h = run.hero;
+  const c = CLASSES[run.classId];
+
+  if (action === 'potion') return usePotion(run);
+  if (action === 'guard') {
+    battle.defending = true;
+    battle.animation = 'defend';
+    battle.animationUntil = Date.now() + 360;
+    addLog(run, 'Te preparas y reduces el próximo golpe.');
+    endTurn(run);
+    return true;
+  }
+  if (action === 'attack') {
+    battle.animation = 'attack';
+    battle.animationUntil = Date.now() + 460;
+    hitEnemy(run, enemy, 1, false);
+    endTurn(run);
+    return true;
+  }
+  if (action === 'skill') {
+    if (h.mp < c.skill.cost) { addLog(run, 'No tienes maná suficiente.'); return false; }
+    const multipliers = { guerrero: 1.8, maga: 2.2, arquero: 1.9, asesino: 1.25 };
+    h.mp -= c.skill.cost;
+    battle.animation = 'skill';
+    battle.animationUntil = Date.now() + 620;
+    addLog(run, `Usas ${c.skill.name}.`);
+    hitEnemy(run, enemy, multipliers[run.classId] || 1.8, run.classId === 'asesino');
+    endTurn(run);
+    return true;
+  }
+  if (action === 'mutation') {
+    if (!run.mutation) return false;
+    if (run.mutation === 'goblin') {
+      if (h.stealthCooldown > 0) { addLog(run, `Sigilo en recarga: ${h.stealthCooldown} turnos.`); return false; }
+      h.stealthTurns = 5;
+      h.stealthCooldown = 7;
+      battle.defending = true;
+      battle.animation = 'skill';
+      battle.animationUntil = Date.now() + 520;
+      addLog(run, 'Te ocultas entre sombras y esquivas parte del próximo golpe.');
+      endTurn(run);
+      return true;
+    }
+    if (h.mp < 3) { addLog(run, 'Necesitas 3 MP para usar el poder de la sangre.'); return false; }
+    h.mp -= 3;
+    battle.animation = 'skill';
+    battle.animationUntil = Date.now() + 680;
+    if (run.mutation === 'dragon') {
+      addLog(run, 'Desatas un aliento de fuego.');
+      hitEnemy(run, enemy, 2.2, false);
+    } else {
+      battle.defending = true;
+      addLog(run, 'Tu aullido golpea al enemigo y refuerza tu guardia.');
+      hitEnemy(run, enemy, 1.65, false);
+    }
+    endTurn(run);
+    return true;
+  }
+  return false;
+}
+
 export function heroAttack(run) {
+  if (run && run.battle) return battleAction(run, 'attack');
   if (!ready(run)) return false;
   const t = nearestAttackable(run);
   if (!t) { addLog(run, 'Ningún enemigo al alcance.'); return false; }
-  return attackEnemy(run, t);
+  return beginBattle(run, t);
 }
 
 function attackEnemy(run, e) {
@@ -338,6 +413,7 @@ function killEnemy(run, e) {
 }
 
 export function heroSkill(run) {
+  if (run && run.battle) return battleAction(run, 'skill');
   if (!ready(run)) return false;
   const c = CLASSES[run.classId], h = run.hero;
   if (h.mp < c.skill.cost) { addLog(run, 'No tienes maná suficiente.'); return false; }
@@ -447,7 +523,39 @@ function descend(run) {
 
 // ---------- enemy phase ----------
 
+function resolveBattleTurn(run) {
+  const battle = run.battle;
+  const h = run.hero;
+  run.turn++;
+  h.mp = Math.min(h.maxMp, h.mp + 1);
+  if (h.stealthTurns > 0) h.stealthTurns--;
+  if (h.stealthCooldown > 0) h.stealthCooldown--;
+  if (!battle || !run.enemies.includes(battle.enemy) || battle.enemy.hp <= 0) {
+    run.battle = null;
+    addLog(run, 'El combate termina.');
+    updateVision(run);
+    return;
+  }
+  const e = battle.enemy;
+  const raw = Math.max(1, e.atk + rand(0, 1) - h.def);
+  const damage = battle.defending ? Math.max(1, Math.ceil(raw * 0.5)) : raw;
+  battle.defending = false;
+  battle.animation = 'enemy';
+  battle.animationUntil = Date.now() + 350;
+  h.hp -= damage;
+  h.flash = 4;
+  run.fx.push({ x: h.x, y: h.y, text: `-${damage}`, color: '#ff6b6b' });
+  addLog(run, `${e.name} contraataca por ${damage}.`);
+  updateVision(run);
+  if (h.hp <= 0) {
+    run.battle = null;
+    run.over = true;
+    addLog(run, 'Tu aventura termina aquí...');
+  }
+}
+
 function endTurn(run) {
+  if (run.battle) { resolveBattleTurn(run); return; }
   run.turn++;
   const h = run.hero;
   h.mp = Math.min(h.maxMp, h.mp + 1);
@@ -455,7 +563,7 @@ function endTurn(run) {
   if (h.stealthTurns > 0) h.stealthTurns--;
   if (h.stealthCooldown > 0) h.stealthCooldown--;
   for (const e of [...run.enemies]) {
-    if (h.hp <= 0) break;
+    if (h.hp <= 0 || run.battle) break;
     if (!run.enemies.includes(e)) continue;
     if (h.stealthTurns > 0 && cheb(e.x,e.y,h.x,h.y)>1) continue;
     if (!e.aware) {
@@ -477,10 +585,10 @@ function enemyAct(run, e) {
   const h = run.hero;
   const d = cheb(e.x, e.y, h.x, h.y);
   if (e.range && d > 1 && d <= e.range && lineClear(run, e.x, e.y, h.x, h.y) && Math.random() < 0.6) {
-    enemyHit(run, e, `${e.name} lanza un rayo oscuro`);
+    beginBattle(run, e);
     return false;
   }
-  if (d <= 1) { enemyHit(run, e, `${e.name} te golpea`); return false; }
+  if (d <= 1) { beginBattle(run, e); return false; }
   const path = findPath(run, e.x, e.y, h.x, h.y, (x, y) => !enemyAt(run, x, y));
   if (path && path.length > 1) { [e.x, e.y] = path[0]; return true; }
   return false;

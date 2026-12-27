@@ -4,7 +4,23 @@ import { CLASSES } from './data.js';
 
 const SIZE = 32;
 const cache = Object.create(null);
+const heroDisplayCache = Object.create(null);
 const outline = '#11101c';
+const HERO_FRAME_W = 160;
+const HERO_FRAME_H = 240;
+const HERO_VARIANTS = {
+  guerrero: { hombre: 0, mujer: 1 },
+  arquero: { hombre: 2, mujer: 3 },
+  maga: { hombre: 4, mujer: 5 },
+  asesino: { hombre: 6, mujer: 7 },
+};
+const HERO_ATLAS = new Image();
+HERO_ATLAS.decoding = 'async';
+HERO_ATLAS.addEventListener('load', () => {
+  for (const key of Object.keys(heroDisplayCache)) delete heroDisplayCache[key];
+  window.dispatchEvent(new Event('tower-hero-art-ready'));
+});
+HERO_ATLAS.src = new URL('./assets/hero-sprites.png?v=20261227b', import.meta.url).href;
 
 function make(key, draw) {
   if (cache[key]) return cache[key];
@@ -319,8 +335,40 @@ function drawHero(R, classId, gender, mutation = null) {
   }
 }
 
+export function heroArtReady() {
+  return HERO_ATLAS.complete && HERO_ATLAS.naturalWidth >= HERO_FRAME_W * 8;
+}
+
+export function drawHeroArt(ctx, classId, gender, state, x, y, w, h, mutation = null) {
+  const variant = HERO_VARIANTS[classId]?.[gender];
+  if (!mutation && variant !== undefined && heroArtReady()) {
+    const row = state === 'skill' ? 2 : state === 'attack' ? 1 : 0;
+    const smooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(HERO_ATLAS, variant * HERO_FRAME_W, row * HERO_FRAME_H, HERO_FRAME_W, HERO_FRAME_H, x, y, w, h);
+    ctx.imageSmoothingEnabled = smooth;
+    return true;
+  }
+  ctx.drawImage(heroCanvas(classId, gender, mutation), x, y, w, h);
+  return false;
+}
+
 export function heroCanvas(classId, gender, mutation = null) {
-  return make('hero:' + classId + ':' + gender + ':' + (mutation || 'normal'), R => drawHero(R, classId, gender, mutation));
+  const key = classId + ':' + gender + ':' + (mutation || 'normal');
+  if (heroDisplayCache[key]) return heroDisplayCache[key];
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  const variant = HERO_VARIANTS[classId]?.[gender];
+  if (!mutation && variant !== undefined && heroArtReady()) {
+    ctx.drawImage(HERO_ATLAS, variant * HERO_FRAME_W, 0, HERO_FRAME_W, HERO_FRAME_H, 0, 0, 64, 96);
+  } else {
+    ctx.drawImage(make('hero:' + classId + ':' + gender + ':' + (mutation || 'normal'), R => drawHero(R, classId, gender, mutation)), 0, 0, 64, 96);
+  }
+  heroDisplayCache[key] = canvas;
+  return canvas;
 }
 
 function drawGoblin(R) {
