@@ -540,8 +540,12 @@ function resolveBattleTurn(run) {
   const raw = Math.max(1, e.atk + rand(0, 1) - h.def);
   const damage = battle.defending ? Math.max(1, Math.ceil(raw * 0.5)) : raw;
   battle.defending = false;
-  battle.animation = 'enemy';
-  battle.animationUntil = Date.now() + 350;
+  const heroAnimationStillPlaying = battle.animationUntil > Date.now() &&
+    (battle.animation === 'attack' || battle.animation === 'skill');
+  if (!heroAnimationStillPlaying) {
+    battle.animation = 'enemy';
+    battle.animationUntil = Date.now() + 350;
+  }
   h.hp -= damage;
   h.flash = 4;
   run.fx.push({ x: h.x, y: h.y, text: `-${damage}`, color: '#ff6b6b' });
