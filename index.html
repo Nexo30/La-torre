@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>La Torre: Roguelike por turnos en pixel art</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="style.css?v=20261020d" />
+  <link rel="stylesheet" href="style.css?v=20261227a" />
 </head>
 <body>
   <div id="game-root" class="flex flex-col">
@@ -50,18 +50,18 @@
         <div class="flex items-end justify-between">
           <div>
             <h1 class="text-2xl font-bold text-[#e8f4ff]">La Torre</h1>
-            <p class="text-sm text-[#b9a8ee]">10 pisos · 1 turno por acción</p>
+            <p class="text-sm text-[#b9a8ee]">Roguelike táctico · 10 pisos</p>
           </div>
           <p class="text-[11px] text-right text-[#9fb4e0] max-w-[55%]">Cada piso es un nuevo desafío. ¿Hasta dónde llegarás?</p>
         </div>
-        <p class="text-sm text-[#cfe3ff]">Elige tu clase y tu sexo:</p>
+        <p class="text-sm text-[#cfe3ff]">Crea tu aventurero:</p>
         <div class="flex gap-2">
           <button id="g-hombre" class="gender-btn flex-1">Hombre</button>
           <button id="g-mujer" class="gender-btn flex-1">Mujer</button>
         </div>
         <div id="class-list" class="grid grid-cols-2 gap-2"></div>
         <button id="start-btn" class="start-btn">¡Subir la torre!</button>
-        <p class="text-[11px] text-center text-[#8c80b8]">Toca una casilla para moverte o atacar. Cada paso y cada acción gasta un turno.</p>
+        <p class="text-[11px] text-center text-[#8c80b8]">Toca una casilla para moverte o atacar. En PC: WASD o flechas, F/espacio para atacar, E para poción y Q para poder.</p>
       </div>
     </section>
 
@@ -79,6 +79,6 @@
       </div>
     </section>
   </div>
-  <script type="module" src="main.js?v=20261020d"></script>
+  <script type="module" src="main.js?v=20261227a"></script>
 </body>
 </html>

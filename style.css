@@ -163,3 +163,189 @@ html, body {
 #btn-mutation small { font-size: 9px; line-height: 1.25; white-space: normal; }
 @keyframes mutation-ready { 0%,100% { box-shadow: 0 0 5px rgba(151,119,255,.18); } 50% { box-shadow: 0 0 13px rgba(140,245,210,.42); } }
 #dialog-screen { z-index: 30; }
+
+
+/* Arcane tower presentation */
+html, body {
+  background:
+    radial-gradient(ellipse at 50% -15%, rgba(89, 58, 145, .34), transparent 42%),
+    #090713;
+  color: #e7e3ff;
+}
+
+#game-root {
+  width: min(100%, 640px);
+  max-width: 640px;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(80, 51, 127, .24), transparent 58%),
+    linear-gradient(180deg, #171126 0%, #0c0915 68%, #100a1a 100%);
+  box-shadow: 0 0 48px rgba(0, 0, 0, .6), 1px 0 0 rgba(179, 149, 245, .12);
+}
+
+.hud-top {
+  min-height: 58px;
+  background: linear-gradient(180deg, #25193f 0%, #171126 100%);
+  border-bottom: 1px solid #62477f;
+  box-shadow: 0 4px 18px rgba(8, 5, 15, .45);
+}
+
+.bar {
+  height: 10px;
+  border-color: #58476e;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6);
+}
+
+.bar-fill {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+
+.board-wrap {
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(99, 68, 153, .3) 0%, rgba(26, 17, 44, .75) 52%, #0a0711 100%);
+}
+
+#board {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.log-box {
+  min-height: 3.4em;
+  background: linear-gradient(180deg, #211730, #120d20);
+  border-top: 1px solid #62477f;
+  border-bottom: 1px solid #62477f;
+  color: #f0e8ff;
+  text-shadow: 0 1px 2px #090713;
+}
+
+.act-btn {
+  padding: 11px 6px;
+  color: #f0eaff;
+  background: linear-gradient(180deg, #392859, #211832);
+  border-color: #715791;
+  border-radius: 5px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -3px 0 rgba(8,5,16,.5), 0 3px 8px rgba(0,0,0,.25);
+  transition: transform .12s ease, filter .12s ease, border-color .12s ease;
+}
+
+.act-btn:hover:not(:disabled) {
+  filter: brightness(1.15);
+  border-color: #b79be8;
+}
+
+.act-btn:active { transform: translateY(2px); }
+
+.overlay {
+  padding: 18px 12px;
+  box-sizing: border-box;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(65, 40, 108, .34), transparent 62%),
+    rgba(7, 5, 13, .94);
+  backdrop-filter: blur(5px);
+}
+
+#start-screen > div {
+  box-sizing: border-box;
+  max-width: 540px;
+  padding: 20px 18px;
+  background:
+    linear-gradient(180deg, rgba(42, 29, 65, .96), rgba(17, 12, 28, .98));
+  border: 1px solid #74568f;
+  border-radius: 12px;
+  box-shadow: 0 18px 60px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,255,255,.08);
+}
+
+#start-screen h1 {
+  color: #fff0c2;
+  letter-spacing: .02em;
+  text-shadow: 0 2px 0 #4b2a59, 0 0 18px rgba(207, 157, 255, .42);
+}
+
+#start-screen .class-card {
+  min-height: 160px;
+  padding: 10px;
+  background:
+    linear-gradient(145deg, rgba(50, 36, 76, .98), rgba(24, 17, 39, .98));
+  border-color: #5d4775;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 5px 14px rgba(0,0,0,.25);
+  transition: transform .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+
+#start-screen .class-card:hover {
+  transform: translateY(-2px);
+  border-color: #a98aca;
+}
+
+#start-screen .class-card.on {
+  border-color: #f0d176;
+  background: linear-gradient(145deg, #493657, #24192f);
+  box-shadow: 0 0 0 1px rgba(255, 222, 129, .35), 0 0 22px rgba(210, 162, 255, .16);
+}
+
+.class-card .name { color: #fff1cb; }
+.class-card .tag { color: #bda8e3; }
+.class-card .skill { color: #e4cfff; }
+.class-card .stats { color: #b7b5d3; }
+
+.class-card .portraits {
+  justify-content: center;
+  gap: 10px;
+  margin-top: 7px;
+}
+
+.class-card .portraits canvas {
+  width: 58px;
+  height: 58px;
+  padding: 3px;
+  box-sizing: border-box;
+  background: radial-gradient(circle at 50% 40%, #483b68, #171126 72%);
+  border: 1px solid #5b4a74;
+  border-radius: 5px;
+  image-rendering: pixelated;
+}
+
+.class-card .portraits canvas.dim { opacity: .42; }
+
+.gender-btn {
+  padding: 9px;
+  background: linear-gradient(180deg, #302341, #1b1428);
+  border-color: #56436f;
+  border-radius: 6px;
+}
+
+.gender-btn.on {
+  color: #fff5d6;
+  border-color: #8fdcff;
+  background: linear-gradient(180deg, #3c3864, #241b3c);
+  box-shadow: 0 0 14px rgba(117, 200, 255, .18);
+}
+
+.start-btn {
+  border-radius: 7px;
+  box-shadow: 0 4px 0 #7f572b, 0 8px 18px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.45);
+  transition: filter .12s ease, transform .12s ease;
+}
+
+.start-btn:hover { filter: brightness(1.08); }
+.start-btn:active { transform: translateY(2px); }
+
+button:focus-visible {
+  outline: 2px solid #b9eaff;
+  outline-offset: 2px;
+}
+
+@media (max-height: 700px) {
+  #start-screen > div { padding: 13px 14px; gap: 9px; }
+  #start-screen .class-card { min-height: 138px; }
+  .class-card .portraits canvas { width: 48px; height: 48px; }
+  .act-btn { padding-top: 8px; padding-bottom: 8px; }
+}
+
+@media (max-width: 380px) {
+  #start-screen > div { padding: 12px 10px; }
+  #start-screen .class-card { padding: 7px; min-height: 148px; }
+  .class-card .portraits canvas { width: 48px; height: 48px; }
+  .class-card .skill { font-size: 10px; }
+}

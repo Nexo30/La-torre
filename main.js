@@ -1,7 +1,7 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroAttack, heroMutationSkill, usePotion, waitTurn, canHit } from './game.js?v=20261020d';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS } from './data.js?v=20261020d';
-import { heroCanvas, enemyCanvas, tileCanvas } from './sprites.js?v=20261020d';
+import { createRun, tapTile, heroAttack, heroMutationSkill, usePotion, waitTurn, canHit } from './game.js?v=20261227a';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS } from './data.js?v=20261227a';
+import { heroCanvas, enemyCanvas, tileCanvas } from './sprites.js?v=20261227a';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
@@ -269,7 +269,7 @@ function renderClassList() {
     const wrap = card.querySelector('.portraits');
     for (const g of Object.keys(GENDERS)) {
       const cv = document.createElement('canvas');
-      cv.width = 16; cv.height = 16;
+      cv.width = 32; cv.height = 32;
       cv.getContext('2d').drawImage(heroCanvas(id, g), 0, 0);
       if (sel.gender !== g) cv.className = 'dim';
       wrap.appendChild(cv);
@@ -319,6 +319,50 @@ $('g-mujer').addEventListener('click', () => { sel.gender = 'mujer'; renderClass
 // The board shrinks/grows when the log text wraps, so recompute the grid layout on every size change.
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(canvas.parentElement);
 window.addEventListener('resize', resize);
+
+// Keyboard support mirrors the touch actions for desktop play.
+window.addEventListener('keydown', e => {
+  if (e.isComposing || e.repeat) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const key = e.key.toLowerCase();
+
+  if (key === 'enter' && !$('dialog-screen').classList.contains('hidden')) {
+    e.preventDefault(); closeDialog(); return;
+  }
+  if (key === 'enter' && !$('start-screen').classList.contains('hidden')) {
+    e.preventDefault(); startRun(); return;
+  }
+  if (key === 'enter' && !$('end-screen').classList.contains('hidden')) {
+    e.preventDefault(); startRun(); return;
+  }
+  if (!run || run.over || run.won || (run.dialog && !$('dialog-screen').classList.contains('hidden'))) return;
+
+  const moves = {
+    arrowup: [0, -1], w: [0, -1],
+    arrowdown: [0, 1], s: [0, 1],
+    arrowleft: [-1, 0], a: [-1, 0],
+    arrowright: [1, 0], d: [1, 0],
+  };
+  if (moves[key]) {
+    const [dx, dy] = moves[key];
+    e.preventDefault();
+    act(() => tapTile(run, run.hero.x + dx, run.hero.y + dy));
+    return;
+  }
+  const actions = {
+    ' ': () => heroAttack(run),
+    f: () => heroAttack(run),
+    e: () => usePotion(run),
+    q: () => heroMutationSkill(run),
+    '.': () => waitTurn(run),
+    t: () => waitTurn(run),
+  };
+  if (actions[key]) {
+    e.preventDefault();
+    act(actions[key]);
+  }
+});
 
 resize();
 showStart();
