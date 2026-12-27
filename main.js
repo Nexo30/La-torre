@@ -1,7 +1,7 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroAttack, heroMutationSkill, battleAction, usePotion, waitTurn, canHit } from './game.js?v=20261227b';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS } from './data.js?v=20261227b';
-import { heroCanvas, drawHeroArt, heroArtReady, enemyCanvas, tileCanvas } from './sprites.js?v=20261227b';
+import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261227c';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS } from './data.js?v=20261227c';
+import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas } from './sprites.js?v=20261227c';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
@@ -53,8 +53,6 @@ function drawBoard(t) {
 
     const npc = run.npcs.find(n => n.x === x && n.y === y);
     if (npc) ctx.drawImage(tileCanvas('injector'), px, py, T, T);
-    const e = run.enemies.find(en => en.x === x && en.y === y);
-    if (e) drawEnemy(e, px, py + Math.sin(t / 350 + x) * T * 0.04, T);
   }
 
   // torch flames (animated)
@@ -71,19 +69,27 @@ function drawBoard(t) {
     ctx.fillRect(cx - T * 0.04, cy - T * 0.12, T * 0.08, T * 0.12);
   }
 
+  // HD enemies render over the tiles and turn toward the hero.
+  for (const enemy of run.enemies) {
+    if (!run.visible[enemy.y][enemy.x]) continue;
+    const ex = ox + enemy.x * T;
+    const ey = oy + enemy.y * T + Math.sin(t / 350 + enemy.x) * T * 0.04;
+    drawEnemy(enemy, ex, ey, T);
+  }
+
   // Hero artwork is larger than its movement tile so the full-body illustrations stay readable.
   const hx = ox + hero.x * T;
   const hy = oy + hero.y * T;
   const spriteW = T * 1.58, spriteH = T * 2.34;
   const heroX = hx + (T - spriteW) / 2;
   const heroY = hy + T - spriteH + Math.sin(t / 260) * T * 0.025;
-  drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX, heroY, spriteW, spriteH, run.mutation);
+  drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX, heroY, spriteW, spriteH, run.mutation, hero.facing || 'right');
   if (run.hero.stealthTurns > 0) {
     const pulse = 0.5 + 0.5 * Math.sin(t / 115);
     ctx.save();
     ctx.globalAlpha = 0.16 + pulse * 0.12;
-    drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX - T * 0.18, heroY, spriteW, spriteH, run.mutation);
-    drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX + T * 0.18, heroY - T * 0.05, spriteW, spriteH, run.mutation);
+    drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX - T * 0.18, heroY, spriteW, spriteH, run.mutation, hero.facing || 'right');
+    drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX + T * 0.18, heroY - T * 0.05, spriteW, spriteH, run.mutation, hero.facing || 'right');
     ctx.globalAlpha = 0.4 + pulse * 0.35;
     ctx.strokeStyle = pulse > 0.5 ? '#8cf5d2' : '#b4a2ff';
     ctx.lineWidth = Math.max(1, T * 0.06);
@@ -137,20 +143,17 @@ function drawBattleScene(now) {
     ? 1 - (battle.animationUntil - Date.now()) / 520 : 1;
   const attackPulse = active === 'attack' || active === 'skill'
     ? Math.sin(Math.max(0, Math.min(1, 1 - (battle.animationUntil - Date.now()) / 620)) * Math.PI) : 0;
-  const heroH = Math.min(h * .80, 230), heroW = heroH * (2 / 3);
+  const heroH = Math.min(h * .90, 240), heroW = heroH * (2 / 3);
   const heroX = w * .08 + (1 - progress) * w * .035 + attackPulse * w * .07;
   const heroY = floorY - heroH + 8;
-  drawHeroArt(battleCtx, run.classId, run.gender, active, heroX, heroY, heroW, heroH, run.mutation);
+  drawHeroArt(battleCtx, run.classId, run.gender, active, heroX, heroY, heroW, heroH, run.mutation, 'right');
 
   const enemy = battle.enemy;
-  const enemyH = enemy.boss ? Math.min(h * .72, 225) : Math.min(h * .58, 182);
-  const enemyW = enemy.boss ? enemyH * 1.03 : enemyH;
+  const enemyH = enemy.boss ? Math.min(h * .94, 250) : Math.min(h * .88, 228);
+  const enemyW = enemyH * (8 / 9);
   const enemyX = w - enemyW - w * .08 - (1 - progress) * w * .04 - attackPulse * w * .035;
   const enemyY = floorY - enemyH + 6;
-  battleCtx.save();
-  battleCtx.imageSmoothingEnabled = false;
-  battleCtx.drawImage(enemyCanvas(enemy.type), enemyX, enemyY, enemyW, enemyH);
-  battleCtx.restore();
+  drawEnemyArt(battleCtx, enemy.type, 'left', enemyX, enemyY, enemyW, enemyH);
   if (enemy.flash > 0) {
     battleCtx.fillStyle = 'rgba(255,255,255,.22)';
     battleCtx.fillRect(enemyX, enemyY, enemyW, enemyH);
@@ -250,18 +253,23 @@ function drawMutationEffects(now) {
 }
 
 function drawEnemy(e, px, py, T) {
-  ctx.drawImage(enemyCanvas(e.type), px, py, T, T);
-  if (e.flash > 0) { ctx.fillStyle = 'rgba(255, 255, 255, 0.35)'; ctx.fillRect(px, py, T, T); }
-  const frac = Math.max(0, e.hp / e.maxHp);
-  ctx.fillStyle = '#2a0c0c';
-  ctx.fillRect(px + T * 0.1, py + 1, T * 0.8, 3);
-  ctx.fillStyle = '#ff4d4d';
-  ctx.fillRect(px + T * 0.1, py + 1, T * 0.8 * frac, 3);
-  if (canHit(run, e)) {
-    ctx.strokeStyle = 'rgba(255, 90, 90, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(px + 1, py + 1, T - 2, T - 2);
+  const facing = e.x === run.hero.x ? (e.facing || 'left') : e.x < run.hero.x ? 'right' : 'left';
+  const spriteW = T * 2;
+  const spriteH = T * 2.25;
+  const spriteX = px + (T - spriteW) / 2;
+  const spriteY = py + T - spriteH;
+  drawEnemyArt(ctx, e.type, facing, spriteX, spriteY, spriteW, spriteH);
+  if (e.flash > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,.24)';
+    ctx.fillRect(spriteX, spriteY, spriteW, spriteH);
   }
+  const frac = Math.max(0, e.hp / e.maxHp);
+  const barW = T * 0.94;
+  const barX = px + (T - barW) / 2;
+  ctx.fillStyle = '#2a0c0c';
+  ctx.fillRect(barX, py + 1, barW, Math.max(2, T * 0.12));
+  ctx.fillStyle = '#ff4d4d';
+  ctx.fillRect(barX, py + 1, barW * frac, Math.max(2, T * 0.12));
 }
 
 function drawFloats(t) {
@@ -303,7 +311,6 @@ function refresh() {
   $('hp-text').textContent = `${Math.max(0, h.hp)}/${h.maxHp}`;
   $('mp-text').textContent = `${h.mp}/${h.maxMp}`;
   $('stat-label').textContent = `ATK ${h.atk} · DEF ${h.def}`;
-  $('btn-potion').innerHTML = `Poción<small>x${h.potions}</small>`;
   const powerNames={goblin:'Sigilo',dragon:'Aliento de fuego',beast:'Aullido bestial'};
   if (run.mutation === 'goblin') {
     const status = h.stealthTurns > 0 ? `Activo: ${h.stealthTurns} · Recarga: ${h.stealthCooldown}` :
@@ -312,10 +319,9 @@ function refresh() {
   } else {
     $('btn-mutation').innerHTML = run.mutation ? `${powerNames[run.mutation]}<small>3 MP</small>` : 'Poder';
   }
-  $('actions').classList.toggle('grid-cols-4',!!run.mutation); $('actions').classList.toggle('grid-cols-3',!run.mutation);
+  $('actions').classList.toggle('has-mutation', !!run.mutation);
   $('btn-mutation').classList.toggle('hidden',!run.mutation);
   $('btn-mutation').disabled=!run.mutation||(run.mutation==='goblin'?h.stealthCooldown>0:h.mp<3);
-  $('btn-potion').disabled = h.potions <= 0;
   const log = $('log');
   log.innerHTML = '';
   for (const line of run.log.slice(-2)) {
@@ -400,7 +406,6 @@ canvas.addEventListener('pointerdown', e => {
   act(() => tapTile(run, tx, ty));
 });
 
-$('btn-attack').addEventListener('click', () => act(() => heroAttack(run)));
 $('battle-attack-btn').addEventListener('click', () => act(() => battleAction(run, 'attack')));
 $('battle-skill-btn').addEventListener('click', () => act(() => battleAction(run, 'skill')));
 $('battle-potion-btn').addEventListener('click', () => act(() => battleAction(run, 'potion')));
@@ -408,7 +413,6 @@ $('battle-guard-btn').addEventListener('click', () => act(() => battleAction(run
 $('battle-mutation-btn').addEventListener('click', () => act(() => battleAction(run, 'mutation')));
 $('btn-mutation').addEventListener('click', () => act(() => heroMutationSkill(run)));
 $('dialog-close').addEventListener('click', closeDialog);
-$('btn-potion').addEventListener('click', () => act(() => usePotion(run)));
 $('btn-wait').addEventListener('click', () => act(() => waitTurn(run)));
 $('start-btn').addEventListener('click', startRun);
 $('retry-btn').addEventListener('click', startRun);
@@ -459,9 +463,6 @@ window.addEventListener('keydown', e => {
     return;
   }
   const actions = {
-    ' ': () => heroAttack(run),
-    f: () => heroAttack(run),
-    e: () => usePotion(run),
     q: () => heroMutationSkill(run),
     '.': () => waitTurn(run),
     t: () => waitTurn(run),

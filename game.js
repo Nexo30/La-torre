@@ -18,7 +18,7 @@ export function createRun(classId, gender) {
   const maxMp = c.mp + g.mpBonus;
   const run = {
     classId, gender, floor: 0, turn: 0, over: false, won: false, boss: false,
-    hero: { x: 0, y: 0, hp: maxHp, maxHp, mp: maxMp, maxMp, atk: c.atk, def: c.def, potions: 2, flash: 0, stealthTurns: 0, stealthCooldown: 0 },
+    hero: { x: 0, y: 0, facing: 'right', hp: maxHp, maxHp, mp: maxMp, maxMp, atk: c.atk, def: c.def, potions: 2, flash: 0, stealthTurns: 0, stealthCooldown: 0 },
     grid: [], explored: [], visible: [], torches: new Set(), rooms: [],
     enemies: [], chests: [], npcs: [], mutation: null, dialog: null, battle: null, visualEffects: [], log: [], fx: [],
   };
@@ -36,6 +36,7 @@ function ready(run) { return !run.over && !run.won; }
 
 function beginBattle(run, enemy) {
   if (run.battle || !run.enemies.includes(enemy)) return false;
+  if (enemy.x !== run.hero.x) run.hero.facing = enemy.x > run.hero.x ? 'right' : 'left';
   enemy.aware = true;
   run.battle = { enemy, defending: false, animation: 'intro', animationUntil: Date.now() + 520 };
   addLog(run, `${enemy.name} te corta el paso. ¡Empieza el combate!`);
@@ -86,7 +87,7 @@ function makeEnemy(key, x, y, floor) {
   return {
     type: key, name: t.name, x, y, hp, maxHp: hp,
     atk: t.boss ? t.atk : t.atk + Math.floor((floor - 1) / 3), def: t.def,
-    speed: t.speed || 1, range: t.range || 0, boss: !!t.boss, flash: 0, aware: false,
+    speed: t.speed || 1, range: t.range || 0, boss: !!t.boss, flash: 0, aware: false, facing: 'left',
   };
 }
 
@@ -178,23 +179,6 @@ export function updateVision(run) {
   }
 }
 
-// Can the hero hit this enemy right now (range and line of sight)?
-export function canHit(run, e) {
-  const h = run.hero, r = CLASSES[run.classId].range;
-  const dx = e.x - h.x, dy = e.y - h.y, d = Math.max(Math.abs(dx), Math.abs(dy));
-  if (d === 0 || d > r) return false;
-  if (r === 1) return true;
-  if (dx !== 0 && dy !== 0 && Math.abs(dx) !== Math.abs(dy)) return false;
-  return lineClear(run, h.x, h.y, e.x, e.y);
-}
-
-function nearestAttackable(run) {
-  const list = run.enemies.filter(e => run.visible[e.y][e.x] && canHit(run, e));
-  const h = run.hero;
-  list.sort((a, b) => cheb(a.x, a.y, h.x, h.y) - cheb(b.x, b.y, h.x, h.y));
-  return list[0] || null;
-}
-
 function nearestVisibleWithin(run, r, needLine) {
   const h = run.hero;
   const list = run.enemies.filter(e => run.visible[e.y][e.x] && cheb(e.x, e.y, h.x, h.y) <= r &&
@@ -234,8 +218,6 @@ export function tapTile(run, tx, ty) {
   if (!ready(run) || !inB(tx, ty)) return false;
   const h = run.hero;
   if (tx === h.x && ty === h.y) return false;
-  const e = enemyAt(run, tx, ty);
-  if (e && run.visible[ty][tx] && canHit(run, e)) return beginBattle(run, e);
   if (run.grid[ty][tx] === WALL) { addLog(run, 'Es un muro.'); return false; }
   const path = findPath(run, h.x, h.y, tx, ty, (x, y) => !enemyAt(run, x, y));
   if (!path || !path.length) { addLog(run, 'No hay camino hasta ahí.'); return false; }
@@ -245,6 +227,7 @@ export function tapTile(run, tx, ty) {
 
 function moveHero(run, dx, dy) {
   const h = run.hero, nx = h.x + dx, ny = h.y + dy;
+  if (dx) h.facing = dx > 0 ? 'right' : 'left';
   if (!inB(nx, ny) || run.grid[ny][nx] === WALL) { addLog(run, 'Hay un muro.'); return false; }
   const e = enemyAt(run, nx, ny);
   if (e) return beginBattle(run, e);
@@ -377,17 +360,7 @@ export function battleAction(run, action) {
 }
 
 export function heroAttack(run) {
-  if (run && run.battle) return battleAction(run, 'attack');
-  if (!ready(run)) return false;
-  const t = nearestAttackable(run);
-  if (!t) { addLog(run, 'Ningún enemigo al alcance.'); return false; }
-  return beginBattle(run, t);
-}
-
-function attackEnemy(run, e) {
-  hitEnemy(run, e, 1, false);
-  endTurn(run);
-  return true;
+  return run?.battle ? battleAction(run, 'attack') : false;
 }
 
 function hitEnemy(run, e, mult, forceCrit) {
@@ -413,65 +386,11 @@ function killEnemy(run, e) {
 }
 
 export function heroSkill(run) {
-  if (run && run.battle) return battleAction(run, 'skill');
-  if (!ready(run)) return false;
-  const c = CLASSES[run.classId], h = run.hero;
-  if (h.mp < c.skill.cost) { addLog(run, 'No tienes maná suficiente.'); return false; }
-  let done = false;
-  if (run.classId === 'guerrero') {
-    const list = run.enemies.filter(e => run.visible[e.y][e.x] && cheb(e.x, e.y, h.x, h.y) === 1);
-    if (list.length) { h.mp -= c.skill.cost; list.forEach(e => hitEnemy(run, e, 1, false)); done = true; }
-  } else if (run.classId === 'maga') {
-    const t = nearestVisibleWithin(run, 4, true);
-    if (t) {
-      h.mp -= c.skill.cost;
-      const splash = run.enemies.filter(e => e !== t && cheb(e.x, e.y, t.x, t.y) === 1);
-      hitEnemy(run, t, 2.5, false);
-      splash.forEach(e => hitEnemy(run, e, 1.2, false));
-      done = true;
-    }
-  } else if (run.classId === 'arquero') {
-    let best = [];
-    for (const [dx, dy] of DIRS4) {
-      const list = [];
-      let x = h.x, y = h.y;
-      for (let s = 1; s <= 6; s++) {
-        x += dx; y += dy;
-        if (!inB(x, y) || run.grid[y][x] === WALL) break;
-        const e = enemyAt(run, x, y);
-        if (e && run.visible[y][x]) list.push(e);
-      }
-      if (list.length > best.length) best = list;
-    }
-    if (best.length) { h.mp -= c.skill.cost; best.forEach(e => hitEnemy(run, e, 1.2, false)); done = true; }
-  } else if (run.classId === 'asesino') {
-    const t = nearestVisibleWithin(run, 4, false);
-    const spot = t && adjacentSpot(run, t);
-    if (spot) {
-      h.mp -= c.skill.cost;
-      h.x = spot.x; h.y = spot.y;
-      hitEnemy(run, t, 2.5, true);
-      done = true;
-    } else if (t) addLog(run, 'No hay sitio para aparecer junto a él.');
-  }
-  if (!done) { addLog(run, 'No hay enemigos al alcance de tu habilidad.'); return false; }
-  endTurn(run);
-  return true;
-}
-
-function adjacentSpot(run, t) {
-  const h = run.hero;
-  const spots = [];
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-    const x = t.x + dx, y = t.y + dy;
-    if ((dx || dy) && inB(x, y) && run.grid[y][x] !== WALL && !enemyAt(run, x, y)) spots.push({ x, y });
-  }
-  spots.sort((a, b) => cheb(a.x, a.y, h.x, h.y) - cheb(b.x, b.y, h.x, h.y));
-  return spots[0] || null;
+  return run?.battle ? battleAction(run, 'skill') : false;
 }
 
 export function usePotion(run) {
-  if (!ready(run)) return false;
+  if (!ready(run) || !run.battle) return false;
   const h = run.hero;
   if (h.potions <= 0) { addLog(run, 'No te quedan pociones.'); return false; }
   if (h.hp >= h.maxHp) { addLog(run, 'Tu vida ya está completa.'); return false; }
@@ -594,7 +513,12 @@ function enemyAct(run, e) {
   }
   if (d <= 1) { beginBattle(run, e); return false; }
   const path = findPath(run, e.x, e.y, h.x, h.y, (x, y) => !enemyAt(run, x, y));
-  if (path && path.length > 1) { [e.x, e.y] = path[0]; return true; }
+  if (path && path.length > 1) {
+    const [nx, ny] = path[0];
+    if (nx !== e.x) e.facing = nx > e.x ? 'right' : 'left';
+    [e.x, e.y] = [nx, ny];
+    return true;
+  }
   return false;
 }
 
@@ -613,5 +537,6 @@ function wander(run, e) {
   const nx = e.x + dx, ny = e.y + dy;
   if (!inB(nx, ny) || run.grid[ny][nx] === WALL || enemyAt(run, nx, ny)) return;
   if (nx === run.hero.x && ny === run.hero.y) return;
+  if (nx !== e.x) e.facing = nx > e.x ? 'right' : 'left';
   e.x = nx; e.y = ny;
 }

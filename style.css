@@ -72,6 +72,8 @@ html, body {
 }
 .act-btn:active { transform: translateY(1px); }
 .act-btn:disabled { opacity: 0.45; }
+#actions { grid-template-columns: 1fr; }
+#actions.has-mutation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .act-btn small { display: block; font-size: 10px; color: #9fb4e0; }
 
 .menu-btn {
@@ -296,8 +298,8 @@ html, body {
 }
 
 .class-card .portraits canvas {
-  width: 48px;
-  height: 72px;
+  width: 56px;
+  height: 84px;
   padding: 3px;
   box-sizing: border-box;
   background: radial-gradient(circle at 50% 40%, #483b68, #171126 72%);
