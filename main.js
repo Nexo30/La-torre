@@ -1,7 +1,7 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228i';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228i';
-import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas, rotatedTileCanvas, carpetAreaCanvas, chestFrameCanvas, chestGlowCanvas, wallMountCanvas } from './sprites.js?v=20261228i';
+import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228j';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228j';
+import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas, rotatedTileCanvas, carpetAreaCanvas, chestFrameCanvas, chestGlowCanvas, wallMountCanvas } from './sprites.js?v=20261228j';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
@@ -105,7 +105,10 @@ function drawBoard(t) {
       const frame = chest.open ? Math.min(3, 1 + Math.floor(elapsed / 180)) : 0;
       const chestArt = chestFrameCanvas(frame);
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(chestArt || tileCanvas(chest.open ? 'chestOpen' : 'chest'), px, py, T, T);
+      const chestScale = chestArt ? 1.25 : 1;
+      const chestSize = T * chestScale;
+      ctx.drawImage(chestArt || tileCanvas(chest.open ? 'chestOpen' : 'chest'),
+        px + (T - chestSize) / 2, py + (T - chestSize) / 2, chestSize, chestSize);
       if (chest.open && elapsed < 1350) {
         const glow = chestGlowCanvas();
         if (glow) {
