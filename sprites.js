@@ -152,6 +152,7 @@ const TILE_CELL = 128;
 const rotatedTileCache = Object.create(null);
 const carpetAreaCache = Object.create(null);
 const wallMountCache = Object.create(null);
+const mountedObjectCache = Object.create(null);
 const TILE_CELLS = {
   floor: (variant) => [variant % 8, 0],
   woodFloor: (variant) => [variant % 8, 1],
@@ -181,9 +182,10 @@ TILE_ATLAS.decoding = 'async';
 TILE_ATLAS.addEventListener('load', () => {
   for (const key of Object.keys(cache)) if (key.startsWith('tile:')) delete cache[key];
   for (const key of Object.keys(wallMountCache)) delete wallMountCache[key];
+  for (const key of Object.keys(mountedObjectCache)) delete mountedObjectCache[key];
   window.dispatchEvent(new Event('tower-tiles-ready'));
 });
-TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228j', import.meta.url).href;
+TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228l', import.meta.url).href;
 
 const CHEST_FRAME_SIZE = 256;
 const CHEST_SHEET = new Image();
@@ -271,8 +273,8 @@ function rebuildChestFrames() {
 
 CHEST_SHEET.addEventListener('load', rebuildChestFrames);
 CHEST_STONE_SHEET.addEventListener('load', rebuildChestFrames);
-CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228j', import.meta.url).href;
-CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228j', import.meta.url).href;
+CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228l', import.meta.url).href;
+CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228l', import.meta.url).href;
 
 export function chestFrameCanvas(frame = 0) {
   return CHEST_FRAMES[Math.max(0, Math.min(3, frame))] || null;
@@ -364,4 +366,60 @@ export function wallMountCanvas(name = 'torch') {
   }
   wallMountCache[key] = canvas;
   return canvas;
+}
+
+function bestAtlasBackground(source, names) {
+  let best = null;
+  let bestScore = Infinity;
+  const edge = 12;
+  for (const name of names) for (let variant = 0; variant < 8; variant++) {
+    const candidate = tileCanvas(name, variant);
+    const src = source.getContext('2d').getImageData(0, 0, TILE_CELL, TILE_CELL).data;
+    const ref = candidate.getContext('2d').getImageData(0, 0, TILE_CELL, TILE_CELL).data;
+    let score = 0, count = 0;
+    for (let y = 0; y < TILE_CELL; y++) for (let x = 0; x < TILE_CELL; x++) {
+      if (x >= edge && x < TILE_CELL - edge && y >= edge && y < TILE_CELL - edge) continue;
+      const i = (y * TILE_CELL + x) * 4;
+      score += Math.abs(src[i] - ref[i]) + Math.abs(src[i + 1] - ref[i + 1]) + Math.abs(src[i + 2] - ref[i + 2]);
+      count += 3;
+    }
+    if (score / count < bestScore) { bestScore = score / count; best = candidate; }
+  }
+  return best;
+}
+
+function tileOverlayCanvas(name, backgrounds, cacheKey) {
+  const key = 'object:' + cacheKey;
+  if (mountedObjectCache[key]) return mountedObjectCache[key];
+  const source = tileCanvas(name);
+  const canvas = document.createElement('canvas');
+  canvas.width = TILE_CELL;
+  canvas.height = TILE_CELL;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0);
+  if (TILE_ATLAS.complete && TILE_ATLAS.naturalWidth >= TILE_CELL * 8 && TILE_ATLAS.naturalHeight >= TILE_CELL * 6) {
+    const reference = bestAtlasBackground(source, backgrounds);
+    if (reference) {
+      const image = ctx.getImageData(0, 0, TILE_CELL, TILE_CELL);
+      const pixels = image.data;
+      const base = reference.getContext('2d').getImageData(0, 0, TILE_CELL, TILE_CELL).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const distance = (Math.abs(pixels[i] - base[i]) + Math.abs(pixels[i + 1] - base[i + 1]) +
+          Math.abs(pixels[i + 2] - base[i + 2])) / 3;
+        if (distance <= 18) pixels[i + 3] = 0;
+        else if (distance < 34) pixels[i + 3] = Math.round(pixels[i + 3] * (distance - 18) / 16);
+      }
+      ctx.putImageData(image, 0, 0);
+    }
+  }
+  mountedObjectCache[key] = canvas;
+  return canvas;
+}
+
+export function floorPropCanvas(name) {
+  return tileOverlayCanvas(name, ['floor', 'woodFloor'], 'floor:' + name);
+}
+
+export function wallWindowCanvas() {
+  return tileOverlayCanvas('window', ['wallTop', 'wall'], 'wall:window');
 }
