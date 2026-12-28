@@ -2,7 +2,7 @@
 import {
   COLS, ROWS, MAX_FLOOR, VISION, POTION_HEAL, MAX_POTIONS,
   FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL, CLASSES, GENDERS, ENEMY_TYPES,
-} from './data.js?v=20261228j';
+} from './data.js?v=20261228k';
 
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -212,13 +212,61 @@ function generateFloor(run, floor) {
     for (let x = entrance.x; x < entrance.x + entrance.w; x++) run.woodFloors.add(x + ',' + y);
   }
 
-  // Windows and old doors are mounted into walkable-facing wall cells.
+  // Place windows only on straight, uninterrupted wall runs that face a room.
+  const placeInRun = (axis, line, start, end) => {
+    const length = end - start + 1;
+    if (length < 6) return;
+    const targets = length >= 11
+      ? [start + Math.floor(length / 3), start + Math.floor((2 * length) / 3)]
+      : [start + Math.floor(length / 2)];
+    for (const target of targets) {
+      const lo = start + 2, hi = end - 2;
+      const choices = [];
+      for (let offset = 0; offset <= Math.max(target - lo, hi - target); offset++) {
+        for (const sign of offset ? [1, -1] : [1]) {
+          const pos = target + offset * sign;
+          if (pos < lo || pos > hi) continue;
+          const x = axis === 'horizontal' ? pos : line;
+          const y = axis === 'horizontal' ? line : pos;
+          const key = x + ',' + y;
+          if (run.grid[y][x] !== WALL || run.torches.has(key) || run.windows.has(key) || run.doors.has(key)) continue;
+          choices.push({ x, y, distance: Math.abs(pos - target) });
+        }
+        if (choices.length) break;
+      }
+      choices.sort((a, b) => a.distance - b.distance);
+      if (choices.length) run.windows.add(choices[0].x + ',' + choices[0].y);
+    }
+  };
+  for (let y = 1; y < ROWS - 1; y++) {
+    let start = -1, side = null;
+    const flush = end => { if (start >= 0) placeInRun('horizontal', y, start, end); start = -1; side = null; };
+    for (let x = 1; x < COLS - 1; x++) {
+      const northFloor = run.grid[y - 1][x] === FLOOR, southFloor = run.grid[y + 1][x] === FLOOR;
+      const nextSide = northFloor ? 'north' : southFloor ? 'south' : null;
+      const eligible = run.grid[y][x] === WALL && northFloor !== southFloor;
+      if (!eligible || (side && side !== nextSide)) { flush(x - 1); }
+      if (eligible) { if (start < 0) start = x; side = nextSide; }
+    }
+    flush(COLS - 2);
+  }
+  for (let x = 1; x < COLS - 1; x++) {
+    let start = -1, side = null;
+    const flush = end => { if (start >= 0) placeInRun('vertical', x, start, end); start = -1; side = null; };
+    for (let y = 1; y < ROWS - 1; y++) {
+      const westFloor = run.grid[y][x - 1] === FLOOR, eastFloor = run.grid[y][x + 1] === FLOOR;
+      const nextSide = westFloor ? 'west' : eastFloor ? 'east' : null;
+      const eligible = run.grid[y][x] === WALL && westFloor !== eastFloor;
+      if (!eligible || (side && side !== nextSide)) { flush(y - 1); }
+      if (eligible) { if (start < 0) start = y; side = nextSide; }
+    }
+    flush(ROWS - 2);
+  }
+  // Keep the occasional decorative door, clear of torches and windows.
   for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
-    if (run.grid[y][x] !== WALL || run.torches.has(x + ',' + y)) continue;
-    const nearFloor = DIRS4.some(([dx, dy]) => run.grid[y + dy][x + dx] === FLOOR);
-    if (!nearFloor || Math.random() > 0.035) continue;
-    if (Math.random() < 0.56) run.windows.add(x + ',' + y);
-    else run.doors.add(x + ',' + y);
+    const key = x + ',' + y;
+    if (run.grid[y][x] !== WALL || run.torches.has(key) || run.windows.has(key) || Math.random() > 0.012) continue;
+    run.doors.add(key);
   }
 
   run.chests = [];
