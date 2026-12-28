@@ -1,14 +1,14 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261227d';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261227d';
-import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas } from './sprites.js?v=20261227d';
+import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261227e';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261227e';
+import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas } from './sprites.js?v=20261227e';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
 const ctx = canvas.getContext('2d');
 const battleCanvas = $('battle-scene');
 const battleCtx = battleCanvas.getContext('2d');
-const view = { W: 0, H: 0, T: 32, ox: 0, oy: 0 };
+const view = { W: 0, H: 0, T: 32, ox: 0, oy: 0, cols: COLS, rows: ROWS, camX: 0, camY: 0 };
 const sel = { classId: 'guerrero', gender: 'hombre' };
 let run = null;
 let floats = [];
@@ -23,23 +23,37 @@ function resize() {
   canvas.width = Math.round(r.width * dpr);
   canvas.height = Math.round(r.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.imageSmoothingEnabled = false;
-  view.T = Math.max(10, Math.floor(Math.min(r.width / COLS, r.height / ROWS)));
-  view.ox = Math.floor((r.width - view.T * COLS) / 2);
-  view.oy = Math.floor((r.height - view.T * ROWS) / 2);
+  ctx.imageSmoothingEnabled = true;
+
+  const desktop = window.matchMedia('(min-width: 760px)').matches;
+  const landscape = window.matchMedia('(max-width: 759px) and (orientation: landscape)').matches;
+  view.cols = desktop || landscape ? COLS : Math.min(COLS, 11);
+  view.rows = landscape ? Math.min(ROWS, 8) : desktop ? Math.min(ROWS, 11) : Math.min(ROWS, 12);
+  view.T = Math.max(12, Math.floor(Math.min(r.width / view.cols, r.height / view.rows)));
+  view.ox = Math.floor((r.width - view.T * view.cols) / 2);
+  view.oy = Math.floor((r.height - view.T * view.rows) / 2);
+  updateCamera();
+}
+
+function updateCamera() {
+  if (!run) { view.camX = 0; view.camY = 0; return; }
+  view.camX = Math.max(0, Math.min(COLS - view.cols, run.hero.x - Math.floor(view.cols / 2)));
+  view.camY = Math.max(0, Math.min(ROWS - view.rows, run.hero.y - Math.floor(view.rows / 2)));
 }
 
 // ---------- drawing ----------
 
 function drawBoard(t) {
-  const { T, ox, oy } = view;
+  updateCamera();
+  const { T, ox, oy, camX, camY, cols, rows } = view;
   ctx.fillStyle = '#0d0a18';
   ctx.fillRect(0, 0, view.W, view.H);
   ctx.imageSmoothingEnabled = true;
   const hero = run.hero;
 
-  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-    const px = ox + x * T, py = oy + y * T;
+  const endX = Math.min(COLS, camX + cols), endY = Math.min(ROWS, camY + rows);
+  for (let y = camY; y < endY; y++) for (let x = camX; x < endX; x++) {
+    const px = ox + (x - camX) * T, py = oy + (y - camY) * T;
     if (!run.explored[y][x]) { ctx.fillStyle = '#07050e'; ctx.fillRect(px, py, T, T); continue; }
     const tile = run.grid[y][x];
     const key = x + ',' + y;
@@ -74,8 +88,8 @@ function drawBoard(t) {
   // torch flames (animated)
   for (const key of run.torches) {
     const [x, y] = key.split(',').map(Number);
-    if (!run.explored[y][x]) continue;
-    const cx = ox + x * T + T / 2, cy = oy + y * T + T * 0.45;
+    if (!run.explored[y][x] || x < camX || y < camY || x >= endX || y >= endY) continue;
+    const cx = ox + (x - camX) * T + T / 2, cy = oy + (y - camY) * T + T * 0.45;
     const f = Math.sin(t / 120 + x * 1.3 + y * 0.7);
     ctx.fillStyle = 'rgba(255, 170, 60, ' + (0.09 + 0.04 * f) + ')';
     ctx.beginPath(); ctx.arc(cx, cy, T * (0.48 + 0.05 * f), 0, Math.PI * 2); ctx.fill();
@@ -83,18 +97,28 @@ function drawBoard(t) {
 
   // HD enemies render over the tiles and turn toward the hero.
   for (const enemy of run.enemies) {
-    if (!run.visible[enemy.y][enemy.x]) continue;
-    const ex = ox + enemy.x * T;
-    const ey = oy + enemy.y * T + Math.sin(t / 350 + enemy.x) * T * 0.04;
+    if (!run.visible[enemy.y][enemy.x] || enemy.x < camX || enemy.y < camY || enemy.x >= endX || enemy.y >= endY) continue;
+    const ex = ox + (enemy.x - camX) * T;
+    const ey = oy + (enemy.y - camY) * T + Math.sin(t / 350 + enemy.x) * T * 0.04;
     drawEnemy(enemy, ex, ey, T);
   }
 
   // Hero artwork is larger than its movement tile so the full-body illustrations stay readable.
-  const hx = ox + hero.x * T;
-  const hy = oy + hero.y * T;
-  const spriteW = T * 1.58, spriteH = T * 2.34;
+  const hx = ox + (hero.x - camX) * T;
+  const hy = oy + (hero.y - camY) * T;
+  const spriteW = T * 1.62, spriteH = T * 2.28;
   const heroX = hx + (T - spriteW) / 2;
   const heroY = hy + T - spriteH + Math.sin(t / 260) * T * 0.025;
+  const footX = hx + T / 2, footY = hy + T * 0.82;
+  ctx.save();
+  const glow = ctx.createRadialGradient(footX, footY, 1, footX, footY, T * 0.72);
+  glow.addColorStop(0, 'rgba(122, 201, 255, .36)');
+  glow.addColorStop(1, 'rgba(122, 201, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.ellipse(footX, footY, T * 0.64, T * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(4, 7, 15, .55)';
+  ctx.beginPath(); ctx.ellipse(footX, hy + T * 0.87, T * 0.31, T * 0.11, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
   drawHeroArt(ctx, run.classId, run.gender, 'idle', heroX, heroY, spriteW, spriteH, run.mutation, hero.facing || 'right');
   if (run.hero.stealthTurns > 0) {
     const pulse = 0.5 + 0.5 * Math.sin(t / 115);
@@ -109,8 +133,8 @@ function drawBoard(t) {
     ctx.restore();
   }
   if (hero.flash > 0) { ctx.fillStyle = 'rgba(255, 60, 60, 0.24)'; ctx.fillRect(heroX, heroY, spriteW, spriteH); }
-  ctx.strokeStyle = `rgba(127, 224, 255, ${0.35 + 0.35 * Math.sin(t / 200)})`;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = `rgba(127, 224, 255, ${0.5 + 0.35 * Math.sin(t / 200)})`;
+  ctx.lineWidth = Math.max(2, T * 0.045);
   ctx.strokeRect(hx + 1, hy + 1, T - 2, T - 2);
 
   drawFloats(t);
@@ -211,8 +235,8 @@ function refreshBattle() {
 function drawMutationEffects(now) {
   if (!run || !run.visualEffects || !run.visualEffects.length) return;
   const T = view.T;
-  const cxFor = x => view.ox + (x + 0.5) * T;
-  const cyFor = y => view.oy + (y + 0.5) * T;
+  const cxFor = x => view.ox + (x - view.camX + 0.5) * T;
+  const cyFor = y => view.oy + (y - view.camY + 0.5) * T;
   run.visualEffects = run.visualEffects.filter(fx => now - fx.started < fx.duration);
   for (const fx of run.visualEffects) {
     const p = Math.max(0, Math.min(1, (now - fx.started) / fx.duration));
@@ -293,7 +317,7 @@ function drawFloats(t) {
     const age = (t - f.born) / 700;
     ctx.globalAlpha = 1 - age;
     ctx.fillStyle = f.color;
-    ctx.fillText(f.text, view.ox + f.x * T + T / 2, view.oy + f.y * T + T * 0.3 - age * T * 0.8);
+    ctx.fillText(f.text, view.ox + (f.x - view.camX) * T + T / 2, view.oy + (f.y - view.camY) * T + T * 0.3 - age * T * 0.8);
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
@@ -413,8 +437,9 @@ function startRun() {
 canvas.addEventListener('pointerdown', e => {
   if (!run || run.over || run.won || (run.dialog && !$('dialog-screen').classList.contains('hidden'))) return;
   const r = canvas.getBoundingClientRect();
-  const tx = Math.floor((e.clientX - r.left - view.ox) / view.T);
-  const ty = Math.floor((e.clientY - r.top - view.oy) / view.T);
+  const tx = view.camX + Math.floor((e.clientX - r.left - view.ox) / view.T);
+  const ty = view.camY + Math.floor((e.clientY - r.top - view.oy) / view.T);
+  if (tx < view.camX || ty < view.camY || tx >= view.camX + view.cols || ty >= view.camY + view.rows) return;
   act(() => tapTile(run, tx, ty));
 });
 

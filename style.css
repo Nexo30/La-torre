@@ -647,3 +647,123 @@ button:focus-visible {
 
 /* Preserve the detail of the supplied high resolution dungeon atlas. */
 #board { image-rendering: auto; }
+
+
+/* Desktop gets a full-width game board and a side rail for the turn log/actions. */
+#game-root {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+
+@media (min-width: 760px) {
+  #game-root {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 24vw);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    width: 100vw;
+    max-width: none;
+    margin: 0;
+  }
+
+  .hud-top {
+    grid-column: 1 / -1;
+    padding: 13px 22px;
+    gap: 20px;
+  }
+
+  .board-wrap {
+    grid-column: 1;
+    grid-row: 2 / 4;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  #log {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    margin: 18px 16px 10px;
+    min-height: 5em;
+    font-size: 14px;
+  }
+
+  #actions {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: end;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 12px 16px 20px;
+  }
+
+  #actions.has-mutation { grid-template-columns: 1fr; }
+
+  .act-btn {
+    min-height: 56px;
+    font-size: 16px;
+  }
+
+  #start-screen > div {
+    width: min(100%, 1080px);
+    max-width: 1080px;
+    padding: 30px;
+    gap: 18px;
+  }
+
+  #class-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #start-screen .class-card { min-height: 260px; padding: 14px; }
+  #start-screen .class-card .name { font-size: 18px; }
+  #start-screen .class-card .skill { font-size: 12px; }
+  #start-screen .portraits canvas { width: 64px; height: 96px; }
+
+  .battle-panel { width: min(100%, 1040px); padding: 20px; }
+  .battle-stage { height: clamp(300px, 46vh, 480px); }
+  .battle-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .battle-choice { min-height: 72px; }
+  .battle-choice strong { font-size: 13px; }
+  .battle-choice small { font-size: 10px; }
+}
+
+@media (max-width: 759px) and (orientation: landscape) {
+  #game-root {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 220px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    width: 100vw;
+    max-width: none;
+    margin: 0;
+  }
+
+  .hud-top {
+    grid-column: 1 / -1;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .board-wrap {
+    grid-column: 1;
+    grid-row: 2 / 4;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  #log {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: end;
+    margin: 6px 8px;
+    min-height: 2.5em;
+    font-size: 11px;
+  }
+
+  #actions {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: end;
+    padding: 4px 8px 10px;
+    gap: 6px;
+  }
+
+  .act-btn { min-height: 38px; padding: 5px; }
+}
