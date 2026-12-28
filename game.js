@@ -2,7 +2,7 @@
 import {
   COLS, ROWS, MAX_FLOOR, VISION, POTION_HEAL, MAX_POTIONS,
   FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL, CLASSES, GENDERS, ENEMY_TYPES,
-} from './data.js';
+} from './data.js?v=20261228h';
 
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
