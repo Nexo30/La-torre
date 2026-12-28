@@ -70,7 +70,7 @@ function drawAtlasFrame(ctx, image, sx, sy, sw, sh, x, y, w, h, facing = 'right'
   if (!image.complete || image.naturalWidth < sx + sw || image.naturalHeight < sy + sh) return false;
   ctx.save();
   ctx.imageSmoothingEnabled = true;
-  if (facing === 'left') {
+  if (facing === 'left' || facing === 'up') {
     ctx.translate(x + w, y);
     ctx.scale(-1, 1);
     ctx.drawImage(image, sx, sy, sw, sh, 0, 0, w, h);
@@ -151,6 +151,7 @@ function drawInjector(R) {
 const TILE_CELL = 128;
 const rotatedTileCache = Object.create(null);
 const carpetAreaCache = Object.create(null);
+const wallMountCache = Object.create(null);
 const TILE_CELLS = {
   floor: (variant) => [variant % 8, 0],
   woodFloor: (variant) => [variant % 8, 1],
@@ -179,9 +180,10 @@ const TILE_ATLAS = new Image();
 TILE_ATLAS.decoding = 'async';
 TILE_ATLAS.addEventListener('load', () => {
   for (const key of Object.keys(cache)) if (key.startsWith('tile:')) delete cache[key];
+  for (const key of Object.keys(wallMountCache)) delete wallMountCache[key];
   window.dispatchEvent(new Event('tower-tiles-ready'));
 });
-TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228g', import.meta.url).href;
+TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228i', import.meta.url).href;
 
 const CHEST_FRAME_SIZE = 256;
 const CHEST_SHEET = new Image();
@@ -228,8 +230,8 @@ function rebuildChestFrames() {
 
 CHEST_SHEET.addEventListener('load', rebuildChestFrames);
 CHEST_STONE_SHEET.addEventListener('load', rebuildChestFrames);
-CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228g', import.meta.url).href;
-CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228g', import.meta.url).href;
+CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228i', import.meta.url).href;
+CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228i', import.meta.url).href;
 
 export function chestFrameCanvas(frame = 0) {
   return CHEST_FRAMES[Math.max(0, Math.min(3, frame))] || null;
@@ -296,5 +298,29 @@ export function tileCanvas(name, variant = 0) {
     ctx.fillRect(0, 0, TILE_CELL, TILE_CELL);
   }
   cache[key] = canvas;
+  return canvas;
+}
+
+
+export function wallMountCanvas(name = 'torch') {
+  const key = 'mount:' + name;
+  if (wallMountCache[key]) return wallMountCache[key];
+  const source = tileCanvas(name);
+  const canvas = document.createElement('canvas');
+  canvas.width = TILE_CELL;
+  canvas.height = TILE_CELL;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0);
+  if (TILE_ATLAS.complete && TILE_ATLAS.naturalWidth >= TILE_CELL * 8 && TILE_ATLAS.naturalHeight >= TILE_CELL * 6) {
+    const image = ctx.getImageData(0, 0, TILE_CELL, TILE_CELL);
+    const pixels = image.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+      const warmFixture = r > 58 && r - g > 7 && g - b > 4;
+      pixels[i + 3] = warmFixture ? pixels[i + 3] : 0;
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  wallMountCache[key] = canvas;
   return canvas;
 }
