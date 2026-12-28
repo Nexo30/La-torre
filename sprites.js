@@ -183,7 +183,7 @@ TILE_ATLAS.addEventListener('load', () => {
   for (const key of Object.keys(wallMountCache)) delete wallMountCache[key];
   window.dispatchEvent(new Event('tower-tiles-ready'));
 });
-TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228i', import.meta.url).href;
+TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228j', import.meta.url).href;
 
 const CHEST_FRAME_SIZE = 256;
 const CHEST_SHEET = new Image();
@@ -202,13 +202,54 @@ function processChestPanel(sheet, frame, mode) {
   ctx.drawImage(sheet, frame * CHEST_FRAME_SIZE, 0, CHEST_FRAME_SIZE, CHEST_FRAME_SIZE, 0, 0, CHEST_FRAME_SIZE, CHEST_FRAME_SIZE);
   const image = ctx.getImageData(0, 0, CHEST_FRAME_SIZE, CHEST_FRAME_SIZE);
   const pixels = image.data;
-  for (let i = 0; i < pixels.length; i += 4) {
-    const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
-    if (mode === 'sprite') {
-      const gridLine = r > 220 && g < 100 && b > 220;
-      const paper = r >= 248 && g >= 248 && b >= 248;
-      if (gridLine || paper) pixels[i + 3] = 0;
-    } else {
+  if (mode === 'sprite') {
+    // The source sheet may contain a white/gray preview checker behind the chest.
+    // Remove only background-colored pixels connected to the panel edges so pale chest highlights remain.
+    const total = CHEST_FRAME_SIZE * CHEST_FRAME_SIZE;
+    const seen = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0, tail = 0;
+    const backgroundAt = index => {
+      const i = index * 4, r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      const neutralPreview = max - min <= 26 && max >= 88;
+      const gridLine = r > 220 && g < 110 && b > 220;
+      return neutralPreview || gridLine;
+    };
+    const seed = index => {
+      if (!seen[index] && backgroundAt(index)) { seen[index] = 1; queue[tail++] = index; }
+    };
+    for (let x = 0; x < CHEST_FRAME_SIZE; x++) {
+      seed(x);
+      seed((CHEST_FRAME_SIZE - 1) * CHEST_FRAME_SIZE + x);
+    }
+    for (let y = 0; y < CHEST_FRAME_SIZE; y++) {
+      seed(y * CHEST_FRAME_SIZE);
+      seed(y * CHEST_FRAME_SIZE + CHEST_FRAME_SIZE - 1);
+    }
+    while (head < tail) {
+      const index = queue[head++];
+      pixels[index * 4 + 3] = 0;
+      const x = index % CHEST_FRAME_SIZE, y = Math.floor(index / CHEST_FRAME_SIZE);
+      if (x > 0) seed(index - 1);
+      if (x + 1 < CHEST_FRAME_SIZE) seed(index + 1);
+      if (y > 0) seed(index - CHEST_FRAME_SIZE);
+      if (y + 1 < CHEST_FRAME_SIZE) seed(index + CHEST_FRAME_SIZE);
+    }
+    // Remove the pale antialias fringe left just inside the transparent edge.
+    const alpha = new Uint8Array(total);
+    for (let p = 0; p < total; p++) alpha[p] = pixels[p * 4 + 3];
+    for (let y = 1; y < CHEST_FRAME_SIZE - 1; y++) for (let x = 1; x < CHEST_FRAME_SIZE - 1; x++) {
+      const index = y * CHEST_FRAME_SIZE + x, i = index * 4;
+      if (!alpha[index]) continue;
+      const edge = !alpha[index - 1] || !alpha[index + 1] ||
+        !alpha[index - CHEST_FRAME_SIZE] || !alpha[index + CHEST_FRAME_SIZE];
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+      if (edge && Math.max(r, g, b) - Math.min(r, g, b) <= 38 && Math.max(r, g, b) > 132) pixels[i + 3] = 0;
+    }
+  } else {
+    for (let i = 0; i < pixels.length; i += 4) {
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
       const gold = r > 185 && g > 85 && b < 175 && r - g > 18 && g - b > 14;
       if (!gold) pixels[i + 3] = 0;
       else pixels[i + 3] = Math.min(pixels[i + 3], Math.round(Math.max(0, r - 135) * 1.05));
@@ -230,8 +271,8 @@ function rebuildChestFrames() {
 
 CHEST_SHEET.addEventListener('load', rebuildChestFrames);
 CHEST_STONE_SHEET.addEventListener('load', rebuildChestFrames);
-CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228i', import.meta.url).href;
-CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228i', import.meta.url).href;
+CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228j', import.meta.url).href;
+CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228j', import.meta.url).href;
 
 export function chestFrameCanvas(frame = 0) {
   return CHEST_FRAMES[Math.max(0, Math.min(3, frame))] || null;
