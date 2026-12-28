@@ -183,7 +183,7 @@ TILE_ATLAS.addEventListener('load', () => {
   for (const key of Object.keys(mountedObjectCache)) delete mountedObjectCache[key];
   window.dispatchEvent(new Event('tower-tiles-ready'));
 });
-TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228m', import.meta.url).href;
+TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228n', import.meta.url).href;
 
 const CHEST_FRAME_SIZE = 256;
 const CHEST_SHEET = new Image();
@@ -237,7 +237,6 @@ function processChestPanel(sheet, frame, mode) {
       if (y + 1 < CHEST_FRAME_SIZE) seed(index + CHEST_FRAME_SIZE);
     }
     // Remove the pale antialias fringe left just inside the transparent edge.
-    const alpha = new Uint8Array(total);
     for (let p = 0; p < total; p++) alpha[p] = pixels[p * 4 + 3];
     for (let y = 1; y < CHEST_FRAME_SIZE - 1; y++) for (let x = 1; x < CHEST_FRAME_SIZE - 1; x++) {
       const index = y * CHEST_FRAME_SIZE + x, i = index * 4;
@@ -271,8 +270,8 @@ function rebuildChestFrames() {
 
 CHEST_SHEET.addEventListener('load', rebuildChestFrames);
 CHEST_STONE_SHEET.addEventListener('load', rebuildChestFrames);
-CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228m', import.meta.url).href;
-CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228m', import.meta.url).href;
+CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228n', import.meta.url).href;
+CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228n', import.meta.url).href;
 
 export function chestFrameCanvas(frame = 0) {
   return CHEST_FRAMES[Math.max(0, Math.min(3, frame))] || null;
@@ -347,27 +346,15 @@ export function wallMountCanvas(name = 'torch') {
   return tileOverlayCanvas(name, ['wallTop', 'wall'], 'wall:' + name);
 }
 
-function bestAtlasBackground(source, names) {
-  let best = null;
-  let bestScore = Infinity;
-  const edge = 12;
+function atlasBackgrounds(names) {
+  const backgrounds = [];
   for (const name of names) for (let variant = 0; variant < 8; variant++) {
-    const candidate = tileCanvas(name, variant);
-    const src = source.getContext('2d').getImageData(0, 0, TILE_CELL, TILE_CELL).data;
-    const ref = candidate.getContext('2d').getImageData(0, 0, TILE_CELL, TILE_CELL).data;
-    let score = 0, count = 0;
-    for (let y = 0; y < TILE_CELL; y++) for (let x = 0; x < TILE_CELL; x++) {
-      if (x >= edge && x < TILE_CELL - edge && y >= edge && y < TILE_CELL - edge) continue;
-      const i = (y * TILE_CELL + x) * 4;
-      score += Math.abs(src[i] - ref[i]) + Math.abs(src[i + 1] - ref[i + 1]) + Math.abs(src[i + 2] - ref[i + 2]);
-      count += 3;
-    }
-    if (score / count < bestScore) { bestScore = score / count; best = candidate; }
+    backgrounds.push(tileCanvas(name, variant).getContext('2d').getImageData(0, 0, TILE_CELL, TILE_CELL).data);
   }
-  return best;
+  return backgrounds;
 }
 
-function tileOverlayCanvas(name, backgrounds, cacheKey) {
+function tileOverlayCanvas(name, backgroundNames, cacheKey) {
   const key = 'object:' + cacheKey;
   if (mountedObjectCache[key]) return mountedObjectCache[key];
   const source = tileCanvas(name);
@@ -377,26 +364,52 @@ function tileOverlayCanvas(name, backgrounds, cacheKey) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(source, 0, 0);
   if (TILE_ATLAS.complete && TILE_ATLAS.naturalWidth >= TILE_CELL * 8 && TILE_ATLAS.naturalHeight >= TILE_CELL * 6) {
-    const reference = bestAtlasBackground(source, backgrounds);
-    if (reference) {
-      const image = ctx.getImageData(0, 0, TILE_CELL, TILE_CELL);
-      const pixels = image.data;
-      const base = reference.getContext('2d').getImageData(0, 0, TILE_CELL, TILE_CELL).data;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const distance = (Math.abs(pixels[i] - base[i]) + Math.abs(pixels[i + 1] - base[i + 1]) +
-          Math.abs(pixels[i + 2] - base[i + 2])) / 3;
-        if (distance <= 18) pixels[i + 3] = 0;
-        else if (distance < 34) pixels[i + 3] = Math.round(pixels[i + 3] * (distance - 18) / 16);
+    const image = ctx.getImageData(0, 0, TILE_CELL, TILE_CELL);
+    const pixels = image.data;
+    const backgrounds = atlasBackgrounds(backgroundNames);
+    const total = TILE_CELL * TILE_CELL;
+    const alpha = new Uint8Array(total);
+    for (let y = 0; y < TILE_CELL; y++) for (let x = 0; x < TILE_CELL; x++) {
+      const p = y * TILE_CELL + x, i = p * 4;
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+      let distance = Infinity;
+      for (const base of backgrounds) {
+        const d = (Math.abs(r - base[i]) + Math.abs(g - base[i + 1]) + Math.abs(b - base[i + 2])) / 3;
+        if (d < distance) distance = d;
       }
-      ctx.putImageData(image, 0, 0);
+      const barrelSilhouette = x >= 18 && x <= 111 && y >= 10 && y <= 122;
+      const torchSilhouette = x >= 22 && x <= 102 && y >= 14 && y <= 120;
+      const windowShape = name === 'window' && y >= 12 && y <= 121 &&
+        (y < 40 ? x >= 36 - Math.floor((40 - y) * 0.8) && x <= 92 + Math.floor((40 - y) * 0.8) : x >= 24 && x <= 104);
+      const warmObject = (name === 'torch' && torchSilhouette || name === 'barrel' && barrelSilhouette) &&
+        r > 62 && r - g > 10 && g - b > 5;
+      const darkBarrel = name === 'barrel' && barrelSilhouette && Math.max(r, g, b) < 78;
+      const blueGlass = windowShape && b > r + 10 && b > g + 4;
+      const darkBars = windowShape && Math.max(r, g, b) < 82;
+      const altarSilhouette = name === 'shrine' && y >= 22 && y <= 120 &&
+        (y < 42 ? x >= 27 && x <= 101 : y < 103 ? x >= 31 && x <= 97 : x >= 23 && x <= 105);
+      if (warmObject || darkBarrel || blueGlass || darkBars) {
+        pixels[i + 3] = 255;
+      } else if (windowShape) {
+        if (distance <= 26) pixels[i + 3] = 0;
+        else if (distance < 46) pixels[i + 3] = Math.round(pixels[i + 3] * (distance - 26) / 20);
+      } else if (altarSilhouette) {
+        if (distance <= 28) pixels[i + 3] = 0;
+        else if (distance < 50) pixels[i + 3] = Math.round(pixels[i + 3] * (distance - 28) / 22);
+      } else {
+        if (distance <= 46) pixels[i + 3] = 0;
+        else if (distance < 68) pixels[i + 3] = Math.round(pixels[i + 3] * (distance - 46) / 22);
+      }
     }
+    // Keep warm/dark prop contours while trimming the pale baked floor/wall fringe.
+    ctx.putImageData(image, 0, 0);
   }
   mountedObjectCache[key] = canvas;
   return canvas;
 }
 
 export function floorPropCanvas(name) {
-  return tileOverlayCanvas(name, ['floor', 'woodFloor'], 'floor:' + name);
+  return tileOverlayCanvas(name, ['floor', 'woodFloor', 'floorDark', 'floorLight'], 'floor:' + name);
 }
 
 export function wallWindowCanvas() {
