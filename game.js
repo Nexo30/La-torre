@@ -2,7 +2,7 @@
 import {
   COLS, ROWS, MAX_FLOOR, VISION, POTION_HEAL, MAX_POTIONS,
   FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL, CLASSES, GENDERS, ENEMY_TYPES,
-} from './data.js?v=20261228h';
+} from './data.js?v=20261228i';
 
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -17,7 +17,7 @@ export function createRun(classId, gender) {
   const maxHp = c.hp + g.hpBonus;
   const maxMp = c.mp + g.mpBonus;
   const run = {
-    classId, gender, floor: 0, turn: 0, over: false, won: false, boss: false,
+    classId, gender, floor: 0, floorStyle: 0, turn: 0, over: false, won: false, boss: false,
     hero: { x: 0, y: 0, facing: 'right', hp: maxHp, maxHp, mp: maxMp, maxMp, atk: c.atk, def: c.def, potions: 2, flash: 0, stealthTurns: 0, stealthCooldown: 0 },
     grid: [], explored: [], visible: [], torches: new Set(), windows: new Set(), doors: new Set(), woodFloors: new Set(), rooms: [],
     floorCache: [], floorStart: null, enemies: [], chests: [], npcs: [], portals: [], mutation: null, dialog: null, battle: null, visualEffects: [], log: [], fx: [],
@@ -34,9 +34,16 @@ function addLog(run, msg) {
 
 function ready(run) { return !run.over && !run.won; }
 
+function faceDirection(entity, dx, dy) {
+  if (Math.abs(dx) > Math.abs(dy)) entity.facing = dx > 0 ? 'right' : 'left';
+  else if (dy) entity.facing = dy > 0 ? 'down' : 'up';
+}
+
 function beginBattle(run, enemy) {
   if (run.battle || !run.enemies.includes(enemy)) return false;
-  if (enemy.x !== run.hero.x) run.hero.facing = enemy.x > run.hero.x ? 'right' : 'left';
+  const dx = enemy.x - run.hero.x, dy = enemy.y - run.hero.y;
+  faceDirection(run.hero, dx, dy);
+  faceDirection(enemy, -dx, -dy);
   enemy.aware = true;
   run.battle = { enemy, defending: false, animation: 'intro', animationUntil: Date.now() + 520 };
   addLog(run, `${enemy.name} te corta el paso. ¡Empieza el combate!`);
@@ -55,13 +62,35 @@ function carve(grid, a, b) {
   for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) carveCell(b.x, y);
 }
 
-function addCarpetAreas(run, room) {
-  if (!room || room.w < 9 || room.h < 6) return false;
-  const x = room.x + Math.floor((room.w - 7) / 2);
-  const y = room.y + Math.floor((room.h - 4) / 2);
-  run.carpetAreas.push({ x, y, w: 4, h: 4 });
-  run.carpetAreas.push({ x: x + 5, y, w: 2, h: 4 });
-  return true;
+function addCarpetAreas(run, room, maxAreas = 2) {
+  if (!room || room.w < 6 || room.h < 6) return 0;
+  const placed = [];
+  const shapes = [[4, 4], [4, 2], [2, 4]];
+  const choose = list => list[rand(0, list.length - 1)];
+  const place = (w, h) => {
+    if (room.w < w + 2 || room.h < h + 2) return false;
+    const candidates = [];
+    for (let y = room.y + 1; y <= room.y + room.h - h - 1; y++) {
+      for (let x = room.x + 1; x <= room.x + room.w - w - 1; x++) {
+        const overlaps = run.carpetAreas.concat(placed).some(a =>
+          x < a.x + a.w + 1 && x + w + 1 > a.x && y < a.y + a.h + 1 && y + h + 1 > a.y);
+        if (!overlaps) candidates.push({ x, y, w, h });
+      }
+    }
+    if (!candidates.length) return false;
+    placed.push(choose(candidates));
+    return true;
+  };
+  const [firstW, firstH] = choose(shapes);
+  if (!place(firstW, firstH)) return 0;
+  if (maxAreas > 1 && Math.random() < 0.55) {
+    const secondShapes = [[2, 4], [4, 2]];
+    for (const [w, h] of secondShapes.sort(() => Math.random() - 0.5)) {
+      if (place(w, h)) break;
+    }
+  }
+  run.carpetAreas.push(...placed);
+  return placed.length;
 }
 
 function buildFloor() {
@@ -117,6 +146,7 @@ function cacheCurrentFloor(run) {
   if (!run.floor) return;
   run.floorCache[run.floor] = {
     grid: run.grid.map(row => [...row]),
+    floorStyle: run.floorStyle,
     carpetAreas: run.carpetAreas.map(area => ({ ...area })),
     rooms: run.rooms.map(room => ({ ...room })),
     torches: [...run.torches], windows: [...run.windows], doors: [...run.doors], woodFloors: [...run.woodFloors],
@@ -134,6 +164,7 @@ function restoreFloor(run, floor) {
   run.floor = floor;
   run.boss = floor === MAX_FLOOR;
   run.grid = saved.grid.map(row => [...row]);
+  run.floorStyle = saved.floorStyle ?? 0;
   run.carpetAreas = (saved.carpetAreas || []).map(area => ({ ...area }));
   run.rooms = saved.rooms.map(room => ({ ...room }));
   run.torches = new Set(saved.torches);
@@ -157,6 +188,7 @@ function restoreFloor(run, floor) {
 function generateFloor(run, floor) {
   run.floor = floor;
   run.boss = floor === MAX_FLOOR;
+  run.floorStyle = rand(0, 7);
   const built = buildFloor();
   run.grid = built.grid;
   run.rooms = built.rooms;
@@ -212,16 +244,11 @@ function generateFloor(run, floor) {
     return null;
   };
 
-  // Large woven rugs give the main chambers a clear focal point.
-  const rugRoom = run.rooms[Math.min(1, run.rooms.length - 2)];
-  const rugsPlaced = addCarpetAreas(run, rugRoom);
-  if (!rugsPlaced && run.rooms.length > 3) {
-    const fallback = run.rooms[Math.min(2, run.rooms.length - 2)];
-    if (fallback.w >= 4 && fallback.h >= 4) run.carpetAreas.push({
-      x: fallback.x + Math.floor((fallback.w - 4) / 2),
-      y: fallback.y + Math.floor((fallback.h - 4) / 2),
-      w: 4, h: 4,
-    });
+  // Compact rugs vary by room and floor while keeping clear space for movement.
+  const rugRooms = run.rooms.slice(1, -1).sort(() => Math.random() - 0.5);
+  for (const room of rugRooms) {
+    if (run.carpetAreas.length >= 4) break;
+    addCarpetAreas(run, room, Math.min(2, 4 - run.carpetAreas.length));
   }
 
   // Every floor has a restorative altar, a puddle, and one trapped tile.
@@ -374,7 +401,7 @@ function fallThroughFloor(run, cause, damage) {
 
 function moveHero(run, dx, dy) {
   const h = run.hero, nx = h.x + dx, ny = h.y + dy;
-  if (dx) h.facing = dx > 0 ? 'right' : 'left';
+  faceDirection(h, dx, dy);
   if (!inB(nx, ny) || run.grid[ny][nx] === WALL) { addLog(run, 'Hay un muro.'); return false; }
   const e = enemyAt(run, nx, ny);
   if (e) return beginBattle(run, e);
@@ -704,7 +731,7 @@ function enemyAct(run, e) {
   const path = findPath(run, e.x, e.y, h.x, h.y, (x, y) => !enemyAt(run, x, y));
   if (path && path.length > 1) {
     const [nx, ny] = path[0];
-    if (nx !== e.x) e.facing = nx > e.x ? 'right' : 'left';
+    faceDirection(e, nx - e.x, ny - e.y);
     [e.x, e.y] = [nx, ny];
     return true;
   }
@@ -726,6 +753,6 @@ function wander(run, e) {
   const nx = e.x + dx, ny = e.y + dy;
   if (!inB(nx, ny) || run.grid[ny][nx] === WALL || enemyAt(run, nx, ny)) return;
   if (nx === run.hero.x && ny === run.hero.y) return;
-  if (nx !== e.x) e.facing = nx > e.x ? 'right' : 'left';
+  faceDirection(e, nx - e.x, ny - e.y);
   e.x = nx; e.y = ny;
 }
