@@ -46,15 +46,29 @@ function beginBattle(run, enemy) {
 // ---------- floor generation ----------
 
 function carve(grid, a, b) {
-  for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) grid[a.y][x] = FLOOR;
-  for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) grid[y][b.x] = FLOOR;
+  const carveCell = (x, y) => {
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+      if (inB(x + dx, y + dy)) grid[y + dy][x + dx] = FLOOR;
+    }
+  };
+  for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) carveCell(x, a.y);
+  for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) carveCell(b.x, y);
+}
+
+function addCarpetAreas(run, room) {
+  if (!room || room.w < 9 || room.h < 6) return false;
+  const x = room.x + Math.floor((room.w - 7) / 2);
+  const y = room.y + Math.floor((room.h - 4) / 2);
+  run.carpetAreas.push({ x, y, w: 4, h: 4 });
+  run.carpetAreas.push({ x: x + 5, y, w: 2, h: 4 });
+  return true;
 }
 
 function buildFloor() {
   const grid = grid2d(WALL);
   const rooms = [];
-  for (let tries = 0; tries < 500 && rooms.length < 8; tries++) {
-    const w = rand(3, 5), h = rand(3, 4);
+  for (let tries = 0; tries < 1200 && rooms.length < 8; tries++) {
+    const w = rand(8, 12), h = rand(7, 10);
     const x = rand(1, COLS - w - 1), y = rand(1, ROWS - h - 1);
     if (rooms.some(r => x < r.x + r.w + 2 && x + w + 2 > r.x && y < r.y + r.h + 2 && y + h + 2 > r.y)) continue;
     const room = { x, y, w, h };
@@ -103,6 +117,7 @@ function cacheCurrentFloor(run) {
   if (!run.floor) return;
   run.floorCache[run.floor] = {
     grid: run.grid.map(row => [...row]),
+    carpetAreas: run.carpetAreas.map(area => ({ ...area })),
     rooms: run.rooms.map(room => ({ ...room })),
     torches: [...run.torches], windows: [...run.windows], doors: [...run.doors], woodFloors: [...run.woodFloors],
     explored: run.explored.map(row => [...row]), chests: run.chests.map(item => ({ ...item })),
@@ -119,6 +134,7 @@ function restoreFloor(run, floor) {
   run.floor = floor;
   run.boss = floor === MAX_FLOOR;
   run.grid = saved.grid.map(row => [...row]);
+  run.carpetAreas = (saved.carpetAreas || []).map(area => ({ ...area }));
   run.rooms = saved.rooms.map(room => ({ ...room }));
   run.torches = new Set(saved.torches);
   run.windows = new Set(saved.windows);
@@ -144,6 +160,7 @@ function generateFloor(run, floor) {
   const built = buildFloor();
   run.grid = built.grid;
   run.rooms = built.rooms;
+  run.carpetAreas = [];
   run.torches = built.torches;
   run.windows = new Set();
   run.doors = new Set();
@@ -184,7 +201,7 @@ function generateFloor(run, floor) {
 
   const occupied = (x, y) => (x === start.x && y === start.y) || (x === exit.x && y === exit.y) ||
     run.enemies.some(e => e.x === x && e.y === y) || run.chests.some(c => c.x === x && c.y === y) ||
-    run.npcs.some(n => n.x === x && n.y === y);
+    run.npcs.some(n => n.x === x && n.y === y) || (run.carpetAreas || []).some(area => x >= area.x && y >= area.y && x < area.x + area.w && y < area.y + area.h);
   const placeTile = (type, rooms = run.rooms.slice(1, -1)) => {
     if (!rooms.length) return null;
     for (let i = 0; i < 18; i++) {
@@ -195,8 +212,19 @@ function generateFloor(run, floor) {
     return null;
   };
 
-  // Every floor has a carpet, a restorative altar, a puddle, and one trapped tile.
-  placeTile(CARPET, [run.rooms[Math.min(1, run.rooms.length - 1)]]);
+  // Large woven rugs give the main chambers a clear focal point.
+  const rugRoom = run.rooms[Math.min(1, run.rooms.length - 2)];
+  const rugsPlaced = addCarpetAreas(run, rugRoom);
+  if (!rugsPlaced && run.rooms.length > 3) {
+    const fallback = run.rooms[Math.min(2, run.rooms.length - 2)];
+    if (fallback.w >= 4 && fallback.h >= 4) run.carpetAreas.push({
+      x: fallback.x + Math.floor((fallback.w - 4) / 2),
+      y: fallback.y + Math.floor((fallback.h - 4) / 2),
+      w: 4, h: 4,
+    });
+  }
+
+  // Every floor has a restorative altar, a puddle, and one trapped tile.
   placeTile(SHRINE);
   placeTile(WATER);
   placeTile(SPIKES);
@@ -572,6 +600,7 @@ export function waitTurn(run) {
 
 function openChest(run, c) {
   c.open = true;
+  c.openAt = Date.now();
   const h = run.hero, r = Math.random();
   if (r < 0.5 && h.potions < MAX_POTIONS) {
     h.potions++;

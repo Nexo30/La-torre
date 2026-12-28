@@ -149,6 +149,8 @@ function drawInjector(R) {
 }
 
 const TILE_CELL = 128;
+const rotatedTileCache = Object.create(null);
+const carpetAreaCache = Object.create(null);
 const TILE_CELLS = {
   floor: (variant) => [variant % 8, 0],
   woodFloor: (variant) => [variant % 8, 1],
@@ -179,7 +181,92 @@ TILE_ATLAS.addEventListener('load', () => {
   for (const key of Object.keys(cache)) if (key.startsWith('tile:')) delete cache[key];
   window.dispatchEvent(new Event('tower-tiles-ready'));
 });
-TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261227d', import.meta.url).href;
+TILE_ATLAS.src = new URL('./assets/dungeon-tiles.jpg?v=20261228g', import.meta.url).href;
+
+const CHEST_FRAME_SIZE = 256;
+const CHEST_SHEET = new Image();
+const CHEST_STONE_SHEET = new Image();
+const CHEST_FRAMES = [];
+let CHEST_GLOW = null;
+CHEST_SHEET.decoding = 'async';
+CHEST_STONE_SHEET.decoding = 'async';
+
+function processChestPanel(sheet, frame, mode) {
+  if (!sheet.complete || sheet.naturalWidth < CHEST_FRAME_SIZE * 4 || sheet.naturalHeight < CHEST_FRAME_SIZE) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = CHEST_FRAME_SIZE;
+  canvas.height = CHEST_FRAME_SIZE;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(sheet, frame * CHEST_FRAME_SIZE, 0, CHEST_FRAME_SIZE, CHEST_FRAME_SIZE, 0, 0, CHEST_FRAME_SIZE, CHEST_FRAME_SIZE);
+  const image = ctx.getImageData(0, 0, CHEST_FRAME_SIZE, CHEST_FRAME_SIZE);
+  const pixels = image.data;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+    if (mode === 'sprite') {
+      const gridLine = r > 220 && g < 100 && b > 220;
+      const paper = r >= 248 && g >= 248 && b >= 248;
+      if (gridLine || paper) pixels[i + 3] = 0;
+    } else {
+      const gold = r > 185 && g > 85 && b < 175 && r - g > 18 && g - b > 14;
+      if (!gold) pixels[i + 3] = 0;
+      else pixels[i + 3] = Math.min(pixels[i + 3], Math.round(Math.max(0, r - 135) * 1.05));
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+function rebuildChestFrames() {
+  if (CHEST_SHEET.complete && CHEST_SHEET.naturalWidth >= CHEST_FRAME_SIZE * 4) {
+    for (let i = 0; i < 4; i++) CHEST_FRAMES[i] = processChestPanel(CHEST_SHEET, i, 'sprite');
+  }
+  if (CHEST_STONE_SHEET.complete && CHEST_STONE_SHEET.naturalWidth >= CHEST_FRAME_SIZE * 4) {
+    CHEST_GLOW = processChestPanel(CHEST_STONE_SHEET, 3, 'glow');
+  }
+  window.dispatchEvent(new Event('tower-chests-ready'));
+}
+
+CHEST_SHEET.addEventListener('load', rebuildChestFrames);
+CHEST_STONE_SHEET.addEventListener('load', rebuildChestFrames);
+CHEST_SHEET.src = new URL('./assets/chest-opening-clean.png?v=20261228g', import.meta.url).href;
+CHEST_STONE_SHEET.src = new URL('./assets/chest-opening-stone.png?v=20261228g', import.meta.url).href;
+
+export function chestFrameCanvas(frame = 0) {
+  return CHEST_FRAMES[Math.max(0, Math.min(3, frame))] || null;
+}
+
+export function chestGlowCanvas() {
+  return CHEST_GLOW;
+}
+
+export function rotatedTileCanvas(name, variant = 0, quarterTurns = 1) {
+  const turns = ((quarterTurns % 4) + 4) % 4;
+  if (!turns) return tileCanvas(name, variant);
+  const key = name + ':' + variant + ':' + turns;
+  if (rotatedTileCache[key]) return rotatedTileCache[key];
+  const canvas = document.createElement('canvas');
+  canvas.width = TILE_CELL;
+  canvas.height = TILE_CELL;
+  const ctx = canvas.getContext('2d');
+  ctx.translate(TILE_CELL / 2, TILE_CELL / 2);
+  ctx.rotate(turns * Math.PI / 2);
+  ctx.drawImage(tileCanvas(name, variant), -TILE_CELL / 2, -TILE_CELL / 2, TILE_CELL, TILE_CELL);
+  rotatedTileCache[key] = canvas;
+  return canvas;
+}
+
+export function carpetAreaCanvas(width, height) {
+  const key = Math.max(1, width) + 'x' + Math.max(1, height);
+  if (carpetAreaCache[key]) return carpetAreaCache[key];
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, width) * TILE_CELL;
+  canvas.height = Math.max(1, height) * TILE_CELL;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(tileCanvas('carpet'), 0, 0, canvas.width, canvas.height);
+  carpetAreaCache[key] = canvas;
+  return canvas;
+}
 
 export function tileCanvas(name, variant = 0) {
   const key = 'tile:' + name + ':' + variant;
