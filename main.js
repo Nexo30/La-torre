@@ -1,7 +1,7 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228f';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228f';
-import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas } from './sprites.js?v=20261228f';
+import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228g';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228g';
+import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas, rotatedTileCanvas, carpetAreaCanvas, chestFrameCanvas, chestGlowCanvas } from './sprites.js?v=20261228g';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
@@ -61,8 +61,17 @@ function drawBoard(t) {
     let img;
     if (tile === WALL) {
       const mounted = run.torches.has(key) ? 'torch' : run.windows.has(key) ? 'window' : run.doors.has(key) ? 'door' : null;
+      const wallAt = (wx, wy) => wx >= 0 && wy >= 0 && wx < COLS && wy < ROWS && run.grid[wy][wx] === WALL;
+      const north = wallAt(x, y - 1), east = wallAt(x + 1, y), south = wallAt(x, y + 1), west = wallAt(x - 1, y);
+      const horizontal = east || west, vertical = north || south;
+      const corner = horizontal && vertical && ((north && east && !south && !west) ||
+        (east && south && !north && !west) || (south && west && !north && !east) || (west && north && !east && !south));
+      const cornerTurn = north && east ? 0 : east && south ? 1 : south && west ? 2 : 3;
       const exposedTop = y > 0 && run.grid[y - 1][x] !== WALL;
-      img = tileCanvas(mounted || (exposedTop ? 'wallTop' : 'wall'), variant);
+      if (mounted) img = tileCanvas(mounted, variant);
+      else if (corner) img = rotatedTileCanvas('wallTop', variant, cornerTurn);
+      else if (vertical && !horizontal) img = rotatedTileCanvas('wallTop', variant, 1);
+      else img = tileCanvas(horizontal ? 'wallTop' : (exposedTop ? 'wallTop' : 'wall'), variant);
     } else if (tile === STAIRS) img = tileCanvas('stairs');
     else if (tile === FRAGILE) img = tileCanvas('fragile');
     else if (tile === PIT) img = tileCanvas('pit');
@@ -75,9 +84,31 @@ function drawBoard(t) {
     else if (tile === BARREL) img = tileCanvas('barrel');
     else if (tile === DOOR) img = tileCanvas('door');
     else img = tileCanvas(run.woodFloors.has(key) ? 'woodFloor' : 'floor', variant);
-    ctx.drawImage(img, px, py, T, T);
+    const carpet = (run.carpetAreas || []).find(area => x >= area.x && y >= area.y && x < area.x + area.w && y < area.y + area.h);
+    if (carpet) {
+      const rug = carpetAreaCanvas(carpet.w, carpet.h);
+      ctx.drawImage(rug, (x - carpet.x) * 128, (y - carpet.y) * 128, 128, 128, px, py, T, T);
+    } else {
+      ctx.drawImage(img, px, py, T, T);
+    }
     const chest = run.chests.find(c => c.x === x && c.y === y);
-    if (chest) ctx.drawImage(tileCanvas(chest.open ? 'chestOpen' : 'chest'), px, py, T, T);
+    if (chest) {
+      const elapsed = chest.open ? Math.max(0, Date.now() - (chest.openAt || Date.now())) : -1;
+      const frame = chest.open ? Math.min(3, 1 + Math.floor(elapsed / 180)) : 0;
+      const chestArt = chestFrameCanvas(frame);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(chestArt || tileCanvas(chest.open ? 'chestOpen' : 'chest'), px, py, T, T);
+      if (chest.open && elapsed < 1350) {
+        const glow = chestGlowCanvas();
+        if (glow) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = 0.14 + Math.sin(Date.now() / 90) * 0.035;
+          ctx.drawImage(glow, px, py, T, T);
+          ctx.restore();
+        }
+      }
+    }
     const vis = run.visible[y][x];
     if (!vis) { ctx.fillStyle = 'rgba(8, 6, 16, 0.55)'; ctx.fillRect(px, py, T, T); continue; }
 
