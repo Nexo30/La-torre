@@ -1,7 +1,7 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228k';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228k';
-import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas, rotatedTileCanvas, carpetAreaCanvas, chestFrameCanvas, chestGlowCanvas, wallMountCanvas } from './sprites.js?v=20261228k';
+import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228l';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228l';
+import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas, rotatedTileCanvas, carpetAreaCanvas, chestFrameCanvas, chestGlowCanvas, wallMountCanvas, floorPropCanvas, wallWindowCanvas } from './sprites.js?v=20261228l';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
@@ -62,7 +62,7 @@ function drawBoard(t) {
     const variant = (x * 7 + y * 13) % 8;
     const floorVariant = run.floorStyle ?? 0;
     let img;
-    let mountedTorch = false;
+    let mountedTorch = false, mountedWindow = false;
     if (tile === WALL) {
       const wallAt = (wx, wy) => wx >= 0 && wy >= 0 && wx < COLS && wy < ROWS && run.grid[wy][wx] === WALL;
       const north = wallAt(x, y - 1), east = wallAt(x + 1, y), south = wallAt(x, y + 1), west = wallAt(x - 1, y);
@@ -71,10 +71,10 @@ function drawBoard(t) {
       const verticalRun = north && south;
       const realTurn = horizontal && vertical && !horizontalRun && !verticalRun;
       const cornerTurn = north && east ? 0 : east && south ? 1 : south && west ? 2 : 3;
-      const fixture = run.windows.has(key) ? 'window' : run.doors.has(key) ? 'door' : null;
+      const fixture = run.doors.has(key) ? 'door' : null;
       mountedTorch = run.torches.has(key);
-      if (fixture === 'window' && verticalRun && !horizontalRun) img = rotatedTileCanvas('window', variant, 1);
-      else if (fixture) img = tileCanvas(fixture, variant);
+      mountedWindow = run.windows.has(key);
+      if (fixture) img = tileCanvas(fixture, variant);
       else if (realTurn) img = rotatedTileCanvas('wall', variant, cornerTurn);
       else if (horizontalRun || horizontal) img = tileCanvas('wallTop', variant);
       else if (verticalRun || vertical) img = rotatedTileCanvas('wallTop', variant, 1);
@@ -87,8 +87,7 @@ function drawBoard(t) {
     else if (tile === CARPET) img = tileCanvas('carpet');
     else if (tile === WATER) img = tileCanvas('water');
     else if (tile === GRATE) img = tileCanvas('grate');
-    else if (tile === SHRINE) img = tileCanvas('shrine');
-    else if (tile === BARREL) img = tileCanvas('barrel');
+    else if (tile === SHRINE || tile === BARREL) img = tileCanvas(run.woodFloors.has(key) ? 'woodFloor' : 'floor', floorVariant);
     else if (tile === DOOR) img = tileCanvas('door');
     else img = tileCanvas(run.woodFloors.has(key) ? 'woodFloor' : 'floor', floorVariant);
     const carpet = (run.carpetAreas || []).find(area => x >= area.x && y >= area.y && x < area.x + area.w && y < area.y + area.h);
@@ -100,6 +99,14 @@ function drawBoard(t) {
     }
     if (mountedTorch) {
       ctx.drawImage(wallMountCanvas('torch'), px, py, T, T);
+    }
+    if (mountedWindow) {
+      // Keep the window artwork upright; the underlying wall tile carries the wall direction.
+      ctx.drawImage(wallWindowCanvas(), px, py, T, T);
+    }
+    if (tile === SHRINE || tile === BARREL) {
+      const prop = tile === SHRINE ? 'shrine' : 'barrel';
+      ctx.drawImage(floorPropCanvas(prop), px, py, T, T);
     }
     const chest = run.chests.find(c => c.x === x && c.y === y);
     if (chest) {
