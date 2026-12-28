@@ -1,7 +1,7 @@
 // Entry point: class select, board rendering, touch input and HUD.
-import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228j';
-import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228j';
-import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas, rotatedTileCanvas, carpetAreaCanvas, chestFrameCanvas, chestGlowCanvas, wallMountCanvas } from './sprites.js?v=20261228j';
+import { createRun, tapTile, heroMutationSkill, battleAction, waitTurn } from './game.js?v=20261228k';
+import { CLASSES, GENDERS, COLS, ROWS, MAX_FLOOR, WALL, STAIRS, FRAGILE, PIT, SPIKES, TELEPORT, CARPET, DOOR, WATER, GRATE, SHRINE, BARREL } from './data.js?v=20261228k';
+import { heroCanvas, drawHeroArt, heroArtReady, drawEnemyArt, tileCanvas, rotatedTileCanvas, carpetAreaCanvas, chestFrameCanvas, chestGlowCanvas, wallMountCanvas } from './sprites.js?v=20261228k';
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
@@ -27,8 +27,8 @@ function resize() {
 
   const desktop = window.matchMedia('(min-width: 760px)').matches;
   const landscape = window.matchMedia('(max-width: 759px) and (orientation: landscape)').matches;
-  view.cols = desktop || landscape ? COLS : Math.min(COLS, 11);
-  view.rows = landscape ? Math.min(ROWS, 8) : desktop ? Math.min(ROWS, 11) : Math.min(ROWS, 12);
+  view.cols = desktop ? 24 : landscape ? Math.min(COLS, 10) : Math.min(COLS, 8);
+  view.rows = desktop ? 9 : landscape ? Math.min(ROWS, 7) : Math.min(ROWS, 11);
   view.T = Math.max(12, Math.floor(Math.min(r.width / view.cols, r.height / view.rows)));
   view.ox = Math.floor((r.width - view.T * view.cols) / 2);
   view.oy = Math.floor((r.height - view.T * view.rows) / 2);
@@ -37,8 +37,9 @@ function resize() {
 
 function updateCamera() {
   if (!run) { view.camX = 0; view.camY = 0; return; }
-  view.camX = Math.max(0, Math.min(COLS - view.cols, run.hero.x - Math.floor(view.cols / 2)));
-  view.camY = Math.max(0, Math.min(ROWS - view.rows, run.hero.y - Math.floor(view.rows / 2)));
+  // Keep the hero centered even near a floor edge; blank space outside the map acts as camera padding.
+  view.camX = run.hero.x - Math.floor(view.cols / 2);
+  view.camY = run.hero.y - Math.floor(view.rows / 2);
 }
 
 // ---------- drawing ----------
@@ -51,8 +52,9 @@ function drawBoard(t) {
   ctx.imageSmoothingEnabled = true;
   const hero = run.hero;
 
+  const startX = Math.max(0, camX), startY = Math.max(0, camY);
   const endX = Math.min(COLS, camX + cols), endY = Math.min(ROWS, camY + rows);
-  for (let y = camY; y < endY; y++) for (let x = camX; x < endX; x++) {
+  for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
     const px = ox + (x - camX) * T, py = oy + (y - camY) * T;
     if (!run.explored[y][x]) { ctx.fillStyle = '#07050e'; ctx.fillRect(px, py, T, T); continue; }
     const tile = run.grid[y][x];
@@ -65,16 +67,18 @@ function drawBoard(t) {
       const wallAt = (wx, wy) => wx >= 0 && wy >= 0 && wx < COLS && wy < ROWS && run.grid[wy][wx] === WALL;
       const north = wallAt(x, y - 1), east = wallAt(x + 1, y), south = wallAt(x, y + 1), west = wallAt(x - 1, y);
       const horizontal = east || west, vertical = north || south;
-      const corner = (north && east && !south && !west) || (east && south && !north && !west) ||
-        (south && west && !north && !east) || (west && north && !east && !south);
+      const horizontalRun = east && west;
+      const verticalRun = north && south;
+      const realTurn = horizontal && vertical && !horizontalRun && !verticalRun;
       const cornerTurn = north && east ? 0 : east && south ? 1 : south && west ? 2 : 3;
       const fixture = run.windows.has(key) ? 'window' : run.doors.has(key) ? 'door' : null;
       mountedTorch = run.torches.has(key);
-      if (fixture) img = tileCanvas(fixture, variant);
-      else if (corner) img = rotatedTileCanvas('wall', variant, cornerTurn);
-      else if (horizontal && vertical) img = tileCanvas('wall', variant);
-      else if (vertical) img = rotatedTileCanvas('wallTop', variant, 1);
-      else img = tileCanvas('wallTop', variant);
+      if (fixture === 'window' && verticalRun && !horizontalRun) img = rotatedTileCanvas('window', variant, 1);
+      else if (fixture) img = tileCanvas(fixture, variant);
+      else if (realTurn) img = rotatedTileCanvas('wall', variant, cornerTurn);
+      else if (horizontalRun || horizontal) img = tileCanvas('wallTop', variant);
+      else if (verticalRun || vertical) img = rotatedTileCanvas('wallTop', variant, 1);
+      else img = tileCanvas('wall', variant);
     } else if (tile === STAIRS) img = tileCanvas('stairs');
     else if (tile === FRAGILE) img = tileCanvas('fragile');
     else if (tile === PIT) img = tileCanvas('pit');
